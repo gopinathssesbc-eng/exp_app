@@ -26,15 +26,25 @@
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=30">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
+    <!-- Ambient Animated Background -->
+    <div class="ambient-bg" aria-hidden="true">
+        <span class="orb orb-1"></span>
+        <span class="orb orb-2"></span>
+        <span class="orb orb-3"></span>
+    </div>
+
     <!-- App Container -->
     <div id="app-container">
         <!-- LOGIN VIEW -->
         <section id="login-view" class="view active-view">
             <div class="glass-card login-card">
+                <div class="login-logo-ring">
+                    <svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                </div>
                 <h1>Expense Manager</h1>
                 <p>Please enter your PIN to continue</p>
                 <div class="input-group">
@@ -44,70 +54,127 @@
                 <p id="login-error" class="error-msg"></p>
             </div>
             <div style="position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.4); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.5px;">
-                v30 &bull; Updated: 08 Nov 2026
+                v31 &bull; Interactive Dashboard
             </div>
         </section>
 
         <!-- DASHBOARD VIEW -->
         <section id="dashboard-view" class="view">
             <header class="dashboard-header">
-                <h2>Dashboard</h2>
-                <div style="display: flex; gap: 0.5rem; align-items: center;">
-                    <button id="settings-btn" class="icon-btn" title="Settings">
-                        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                <div class="header-title-group">
+                    <div class="live-status-pill">
+                        <span class="live-dot"></span>
+                        <span id="live-status-text">Live Sync</span>
+                    </div>
+                    <h2 id="dashboard-greeting">Dashboard</h2>
+                    <p id="dashboard-date-label" class="header-subtitle"></p>
+                </div>
+                <div class="header-actions">
+                    <button id="refresh-btn" class="icon-btn header-icon-btn" title="Refresh Data">
+                        <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
                     </button>
-                    <button id="logout-btn" class="icon-btn" title="Logout">
-                        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                    <button id="settings-btn" class="icon-btn header-icon-btn" title="Settings">
+                        <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    </button>
+                    <button id="logout-btn" class="icon-btn header-icon-btn danger-hover" title="Logout">
+                        <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
                     </button>
                 </div>
             </header>
 
             <div class="summary-cards">
-                <div class="glass-card summary-card">
-                    <h3>Monthly Spending</h3>
-                    <p id="monthly-total">₹0</p>
+                <div class="glass-card summary-card interactive-card stagger-1" id="monthly-summary-card" role="button" tabindex="0" title="Tap to inspect this month's account split">
+                    <div class="summary-card-top">
+                        <h3>Monthly Spending</h3>
+                        <span id="monthly-trend-badge" class="trend-badge neutral">—</span>
+                    </div>
+                    <p id="monthly-total" class="kpi-value">₹0</p>
+                    <span id="monthly-meta" class="summary-sub">0 transactions</span>
                 </div>
-                <div class="glass-card summary-card">
-                    <h3>Yearly Spending</h3>
-                    <p id="yearly-total">₹0</p>
+                <div class="glass-card summary-card interactive-card stagger-2" id="yearly-summary-card" role="button" tabindex="0" title="Tap to explore all expenses">
+                    <div class="summary-card-top">
+                        <h3>Yearly Spending</h3>
+                        <span class="trend-badge accent">YTD</span>
+                    </div>
+                    <p id="yearly-total" class="kpi-value">₹0</p>
+                    <span id="yearly-meta" class="summary-sub">0 transactions</span>
                 </div>
             </div>
 
-            <div class="glass-card chart-card">
-                <h3>Last 6 Months Trend</h3>
+            <!-- Quick Interactive Insights Strip -->
+            <div class="insights-strip stagger-2" id="insights-strip">
+                <button type="button" class="insight-pill" id="insight-top-category" title="Tap to filter by top category">
+                    <span class="insight-label">Top Category</span>
+                    <span class="insight-value" id="insight-top-cat-val">—</span>
+                </button>
+                <button type="button" class="insight-pill" id="insight-daily-avg" title="Daily average this month">
+                    <span class="insight-label">Daily Avg</span>
+                    <span class="insight-value" id="insight-daily-avg-val">₹0</span>
+                </button>
+                <button type="button" class="insight-pill" id="insight-top-account" title="Tap to filter by top account">
+                    <span class="insight-label">Top Account</span>
+                    <span class="insight-value" id="insight-top-acc-val">—</span>
+                </button>
+            </div>
+
+            <div class="glass-card chart-card stagger-3">
+                <div class="card-header-row">
+                    <div>
+                        <h3 id="trend-card-title" style="margin: 0;">Last 6 Months Trend</h3>
+                        <span class="card-hint" id="trend-card-hint">Tap a bar for account split</span>
+                    </div>
+                    <div class="segmented-control" role="tablist" aria-label="Trend view mode">
+                        <button type="button" class="seg-btn active" data-trend-mode="6m">6M</button>
+                        <button type="button" class="seg-btn" data-trend-mode="daily">Daily</button>
+                    </div>
+                </div>
                 <div class="chart-container">
                     <canvas id="trend-chart"></canvas>
                 </div>
             </div>
 
-            <div class="glass-card chart-card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-                    <h3 style="margin: 0;">Month Breakdown</h3>
-                    <select id="breakdown-month-selector" style="background: rgba(255,255,255,0.05); color: var(--text-main); border: 1px solid var(--card-border); padding: 0.3rem 0.5rem; border-radius: 4px; font-size: 0.85rem; outline: none; cursor: pointer;">
-                        <!-- Options injected by JS -->
-                    </select>
+            <div class="glass-card chart-card stagger-4">
+                <div class="card-header-row" style="flex-wrap: wrap; gap: 0.65rem;">
+                    <div>
+                        <h3 style="margin: 0;">Month Breakdown</h3>
+                        <span class="card-hint">Tap a slice or bar to filter expenses</span>
+                    </div>
+                    <div class="breakdown-controls">
+                        <div class="segmented-control" role="tablist" aria-label="Breakdown dimension">
+                            <button type="button" class="seg-btn active" data-breakdown-by="category">Category</button>
+                            <button type="button" class="seg-btn" data-breakdown-by="account">Account</button>
+                        </div>
+                        <button type="button" id="toggle-chart-type-btn" class="chip-icon-btn" title="Switch between Bar & Doughnut">
+                            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+                        </button>
+                        <select id="breakdown-month-selector" class="compact-select">
+                            <!-- Options injected by JS -->
+                        </select>
+                    </div>
                 </div>
                 <div class="chart-container">
                     <canvas id="category-chart"></canvas>
                 </div>
             </div>
 
-            <div class="glass-card recent-card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-                    <h3 id="recent-expenses-title" style="margin: 0;">Recent Expenses</h3>
-                    <button id="clear-category-filter-btn" style="display: none; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #f87171; padding: 0.25rem 0.65rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; cursor: pointer; align-items: center; gap: 0.3rem; transition: all 0.2s ease;">
-                        <span>Clear Filter</span> &times;
-                    </button>
+            <div class="glass-card recent-card stagger-5" id="recent-expenses-card">
+                <div class="card-header-row" style="margin-bottom: 0.75rem;">
+                    <h3 style="margin: 0;">Recent Expenses</h3>
+                    <span id="recent-count-badge" class="count-badge">0</span>
+                </div>
+                <div id="active-filter-banner" class="active-filter-banner hidden">
+                    <span id="active-filter-label">Filtered</span>
+                    <button type="button" id="clear-filter-btn" class="clear-filter-btn">Clear &times;</button>
                 </div>
                 <div id="recent-expenses-list">
                     <p class="loading-text">Loading...</p>
                 </div>
-                <button id="view-all-btn" class="secondary-btn" style="width: 100%; margin-top: 1rem; background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text-main); padding: 0.8rem; border-radius: var(--radius-md); cursor: pointer; transition: all 0.3s ease;">View All Expenses</button>
+                <button id="view-all-btn" class="secondary-btn" style="width: 100%; margin-top: 1rem;">Explore All Expenses</button>
             </div>
 
             <!-- Floating Action Button -->
-            <button id="fab-add" class="fab">
-                <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <button id="fab-add" class="fab" title="Add Expense">
+                <svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             </button>
         </section>
 
@@ -129,6 +196,12 @@
                     <div class="input-group">
                         <label for="exp-amount">Amount</label>
                         <input type="number" id="exp-amount" placeholder="0.00" step="0.01" required>
+                        <div class="quick-amounts" id="quick-amounts">
+                            <button type="button" class="quick-amt-chip" data-amt="100">+₹100</button>
+                            <button type="button" class="quick-amt-chip" data-amt="500">+₹500</button>
+                            <button type="button" class="quick-amt-chip" data-amt="1000">+₹1,000</button>
+                            <button type="button" class="quick-amt-chip muted" data-amt="clear">Clear</button>
+                        </div>
                     </div>
 
                     <div class="input-group">
@@ -157,14 +230,29 @@
         
         <!-- ALL EXPENSES MODAL -->
         <div id="all-expenses-modal" class="modal">
-            <div class="modal-content glass-card" style="max-height: 85vh; display: flex; flex-direction: column;">
-                <div class="modal-header">
+            <div class="modal-content glass-card" style="max-height: 88vh; display: flex; flex-direction: column;">
+                <div class="modal-header" style="margin-bottom: 1rem;">
                     <h2>All Expenses</h2>
                     <button id="close-all-expenses-btn" class="icon-btn">
                         <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
-                <div id="all-expenses-list" style="overflow-y: auto; flex-grow: 1; padding-right: 0.5rem;">
+                <div class="all-filters-bar">
+                    <div class="search-input-wrap">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="search" id="all-search-input" placeholder="Search description, category, account...">
+                    </div>
+                    <div class="all-filter-selects">
+                        <select id="all-month-filter" class="compact-select">
+                            <option value="all">All Months</option>
+                        </select>
+                        <select id="all-category-filter" class="compact-select">
+                            <option value="all">All Categories</option>
+                        </select>
+                    </div>
+                    <div id="all-filtered-summary" class="filtered-summary-bar">0 items &bull; ₹0</div>
+                </div>
+                <div id="all-expenses-list" style="overflow-y: auto; flex-grow: 1; padding-right: 0.25rem;">
                     <!-- All expenses injected here -->
                 </div>
             </div>
@@ -265,7 +353,9 @@
         <!-- SUCCESS MODAL -->
         <div id="success-modal" class="modal">
             <div class="modal-content glass-card" style="text-align: center;">
-                <svg viewBox="0 0 24 24" width="48" height="48" stroke="var(--success)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                <div class="success-pulse-ring">
+                    <svg viewBox="0 0 24 24" width="44" height="44" stroke="var(--success)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                </div>
                 <h2 style="margin-bottom: 0.5rem;">Update Successful</h2>
                 <p>Your expense has been added.</p>
                 <button id="close-success-btn" class="primary-btn" style="margin-top: 1.5rem;">OK</button>
@@ -273,11 +363,14 @@
         </div>
     </div>
 
+    <!-- Non-blocking Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
     <!-- Firebase Compat SDKs -->
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore-compat.js"></script>
 
-    <script src="app.js?v=30"></script>
+    <script src="app.js?v=31"></script>
 
     <!-- PWA Service Worker Registration -->
     <script>

@@ -22,9 +22,16 @@ let editingRowIndex = null;
 let chartInstance = null;
 let trendChartInstance = null;
 let breakdownChartInstance = null;
-let selectedCategoryFilter = null;
 let appSettings = { paidFrom: [], categories: [] };
 let currentManagingOption = "";
+
+// Interactive Dashboard State
+let trendMode = '6m'; // '6m' | 'daily'
+let breakdownBy = 'category'; // 'category' | 'account'
+let breakdownChartType = 'bar'; // 'bar' | 'doughnut'
+let activeFilter = null; // { type: 'category'|'account'|'day', value: string, monthYM?: string, label?: string }
+let displayedMonthlyTotal = 0;
+let displayedYearlyTotal = 0;
 
 // DOM Elements
 const loginView = document.getElementById('login-view');
@@ -38,6 +45,10 @@ const pinInput = document.getElementById('pin-input');
 const loginBtn = document.getElementById('login-btn');
 const loginError = document.getElementById('login-error');
 const logoutBtn = document.getElementById('logout-btn');
+const refreshBtn = document.getElementById('refresh-btn');
+const dashboardGreeting = document.getElementById('dashboard-greeting');
+const dashboardDateLabel = document.getElementById('dashboard-date-label');
+const liveStatusText = document.getElementById('live-status-text');
 
 const settingsBtn = document.getElementById('settings-btn');
 const settingsModal = document.getElementById('settings-modal');
@@ -60,9 +71,28 @@ const newOptionInput = document.getElementById('new-option-input');
 
 const monthlyTotalEl = document.getElementById('monthly-total');
 const yearlyTotalEl = document.getElementById('yearly-total');
+const monthlySummaryCard = document.getElementById('monthly-summary-card');
+const yearlySummaryCard = document.getElementById('yearly-summary-card');
+const monthlyTrendBadge = document.getElementById('monthly-trend-badge');
+const monthlyMetaEl = document.getElementById('monthly-meta');
+const yearlyMetaEl = document.getElementById('yearly-meta');
+
+const insightTopCatBtn = document.getElementById('insight-top-category');
+const insightTopCatVal = document.getElementById('insight-top-cat-val');
+const insightDailyAvgBtn = document.getElementById('insight-daily-avg');
+const insightDailyAvgVal = document.getElementById('insight-daily-avg-val');
+const insightTopAccBtn = document.getElementById('insight-top-account');
+const insightTopAccVal = document.getElementById('insight-top-acc-val');
+
+const trendCardTitle = document.getElementById('trend-card-title');
+const trendCardHint = document.getElementById('trend-card-hint');
+const toggleChartTypeBtn = document.getElementById('toggle-chart-type-btn');
+
 const recentExpensesList = document.getElementById('recent-expenses-list');
-const recentExpensesTitle = document.getElementById('recent-expenses-title');
-const clearCategoryFilterBtn = document.getElementById('clear-category-filter-btn');
+const recentCountBadge = document.getElementById('recent-count-badge');
+const activeFilterBanner = document.getElementById('active-filter-banner');
+const activeFilterLabel = document.getElementById('active-filter-label');
+const clearFilterBtn = document.getElementById('clear-filter-btn');
 const categoryChartCanvas = document.getElementById('category-chart');
 const breakdownMonthSelector = document.getElementById('breakdown-month-selector');
 const trendChartCanvas = document.getElementById('trend-chart');
@@ -71,22 +101,121 @@ const viewAllBtn = document.getElementById('view-all-btn');
 const allExpensesModal = document.getElementById('all-expenses-modal');
 const closeAllExpensesBtn = document.getElementById('close-all-expenses-btn');
 const allExpensesList = document.getElementById('all-expenses-list');
+const allSearchInput = document.getElementById('all-search-input');
+const allMonthFilter = document.getElementById('all-month-filter');
+const allCategoryFilter = document.getElementById('all-category-filter');
+const allFilteredSummary = document.getElementById('all-filtered-summary');
 
 const fabAdd = document.getElementById('fab-add');
 const addModal = document.getElementById('add-modal');
 const closeModalBtn = document.getElementById('close-modal-btn');
 const addExpenseForm = document.getElementById('add-expense-form');
 const expDateInput = document.getElementById('exp-date');
+const expAmountInput = document.getElementById('exp-amount');
+const quickAmountsEl = document.getElementById('quick-amounts');
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingText = document.getElementById('loading-text');
 
 const successModal = document.getElementById('success-modal');
 const closeSuccessBtn = document.getElementById('close-success-btn');
+const toastContainer = document.getElementById('toast-container');
 
 // Format Currency
 const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount);
+};
+
+const formatCompactCurrency = (amount) => {
+    if (amount >= 100000) return `₹${(amount / 100000).toFixed(1)}L`;
+    if (amount >= 1000) return `₹${(amount / 1000).toFixed(1)}k`;
+    return `₹${Math.round(amount)}`;
+};
+
+const escapeHtml = (str) => {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+};
+
+const showToast = (message) => {
+    if (!toastContainer) return;
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.innerText = message;
+    toastContainer.appendChild(toast);
+    setTimeout(() => {
+        toast.classList.add('fade-out');
+        setTimeout(() => toast.remove(), 260);
+    }, 2400);
+};
+
+const CATEGORY_STYLE_MAP = [
+    { keys: ['food', 'dining', 'lunch', 'dinner', 'breakfast', 'snack', 'coffee', 'tea', 'restaurant', 'eat', 'swiggy', 'zomato'], icon: '🍽️', bg: 'rgba(245, 158, 11, 0.18)', color: '#fbbf24' },
+    { keys: ['grocer', 'veg', 'fruit', 'milk', 'supermarket', 'kirana', 'mart'], icon: '🛒', bg: 'rgba(16, 185, 129, 0.18)', color: '#34d399' },
+    { keys: ['fuel', 'petrol', 'diesel', 'gas', 'transport', 'travel', 'uber', 'ola', 'cab', 'auto', 'bus', 'train', 'flight', 'metro', 'bike', 'car'], icon: '🚗', bg: 'rgba(59, 130, 246, 0.18)', color: '#60a5fa' },
+    { keys: ['bill', 'rent', 'electric', 'water', 'internet', 'wifi', 'recharge', 'mobile', 'utility', 'broadband'], icon: '⚡', bg: 'rgba(6, 182, 212, 0.18)', color: '#22d3ee' },
+    { keys: ['shop', 'cloth', 'amazon', 'flipkart', 'fashion', 'shoe', 'gift', 'gadget'], icon: '🛍️', bg: 'rgba(236, 72, 153, 0.18)', color: '#f472b6' },
+    { keys: ['health', 'med', 'doctor', 'hospital', 'pharmacy', 'gym', 'fitness'], icon: '💊', bg: 'rgba(239, 68, 68, 0.18)', color: '#f87171' },
+    { keys: ['entertain', 'movie', 'netflix', 'game', 'music', 'outing', 'party', 'trip'], icon: '🎬', bg: 'rgba(168, 85, 247, 0.18)', color: '#c084fc' },
+    { keys: ['home', 'house', 'maint', 'repair', 'clean', 'furniture'], icon: '🏠', bg: 'rgba(99, 102, 241, 0.18)', color: '#818cf8' },
+    { keys: ['edu', 'book', 'course', 'school', 'fee', 'tuition'], icon: '📚', bg: 'rgba(20, 184, 166, 0.18)', color: '#2dd4bf' },
+    { keys: ['invest', 'sip', 'save', 'bank', 'emi', 'loan', 'insurance'], icon: '📈', bg: 'rgba(132, 204, 22, 0.18)', color: '#a3e635' }
+];
+
+const getCategoryMeta = (category) => {
+    const lower = (category || '').toLowerCase();
+    for (const item of CATEGORY_STYLE_MAP) {
+        if (item.keys.some(k => lower.includes(k))) {
+            return item;
+        }
+    }
+    return { icon: '💳', bg: 'rgba(99, 102, 241, 0.16)', color: '#a5b4fc' };
+};
+
+const animateCurrencyValue = (el, startVal, endVal, duration = 550) => {
+    if (!el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(endVal - startVal) < 0.5) {
+        el.innerText = formatCurrency(endVal);
+        return;
+    }
+    const startTime = performance.now();
+    const step = (now) => {
+        const progress = Math.min((now - startTime) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const current = startVal + (endVal - startVal) * eased;
+        el.innerText = formatCurrency(current);
+        if (progress < 1) {
+            requestAnimationFrame(step);
+        } else {
+            el.innerText = formatCurrency(endVal);
+        }
+    };
+    requestAnimationFrame(step);
+};
+
+const updateHeaderContext = () => {
+    const now = new Date();
+    const hour = now.getHours();
+    let greeting = 'Good evening';
+    if (hour < 12) greeting = 'Good morning';
+    else if (hour < 17) greeting = 'Good afternoon';
+
+    if (dashboardGreeting) {
+        dashboardGreeting.innerText = `${greeting}, ${currentProfile}`;
+    }
+    if (dashboardDateLabel) {
+        dashboardDateLabel.innerText = now.toLocaleDateString('en-IN', {
+            weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+        });
+    }
+    if (liveStatusText) {
+        liveStatusText.innerText = `${expenses.length} synced`;
+    }
 };
 
 let loadingTimeout;
@@ -300,7 +429,9 @@ const populateDropdowns = () => {
 const handleLogout = () => {
     userPin = "";
     expenses = [];
-    selectedCategoryFilter = null;
+    activeFilter = null;
+    displayedMonthlyTotal = 0;
+    displayedYearlyTotal = 0;
     pinInput.value = "";
     localStorage.removeItem('appPin');
     dashboardView.classList.remove('active-view');
@@ -321,39 +452,227 @@ const handleLogout = () => {
 
 logoutBtn.addEventListener('click', handleLogout);
 
+if (refreshBtn) {
+    refreshBtn.addEventListener('click', async () => {
+        if (!userPin) return;
+        refreshBtn.classList.add('spinning');
+        await fetchDataInBackground(userPin);
+        refreshBtn.classList.remove('spinning');
+        showToast('Dashboard synced');
+    });
+}
+
 // Update Dashboard
 const updateDashboard = () => {
+    updateHeaderContext();
+
     const now = new Date();
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
-    
+    const prevDate = new Date(currentYear, currentMonth - 1, 1);
+    const prevMonth = prevDate.getMonth();
+    const prevYear = prevDate.getFullYear();
+
     let monthlyTotal = 0;
+    let prevMonthTotal = 0;
     let yearlyTotal = 0;
+    let monthlyCount = 0;
+    let yearlyCount = 0;
 
     expenses.forEach(exp => {
-        // Parse date
         const expDate = new Date(exp.Date);
         const amount = parseFloat(exp.Amount) || 0;
-        
-        if (isNaN(expDate.getTime())) return; // Skip invalid dates
-        
+        if (isNaN(expDate.getTime())) return;
+
         if (expDate.getFullYear() === currentYear) {
             yearlyTotal += amount;
-            
+            yearlyCount++;
             if (expDate.getMonth() === currentMonth) {
                 monthlyTotal += amount;
+                monthlyCount++;
             }
         }
+        if (expDate.getFullYear() === prevYear && expDate.getMonth() === prevMonth) {
+            prevMonthTotal += amount;
+        }
     });
-    
-    monthlyTotalEl.innerText = formatCurrency(monthlyTotal);
-    yearlyTotalEl.innerText = formatCurrency(yearlyTotal);
-    
+
+    animateCurrencyValue(monthlyTotalEl, displayedMonthlyTotal, monthlyTotal);
+    animateCurrencyValue(yearlyTotalEl, displayedYearlyTotal, yearlyTotal);
+    displayedMonthlyTotal = monthlyTotal;
+    displayedYearlyTotal = yearlyTotal;
+
+    if (monthlyMetaEl) {
+        monthlyMetaEl.innerText = `${monthlyCount} ${monthlyCount === 1 ? 'expense' : 'expenses'} this month`;
+    }
+    if (yearlyMetaEl) {
+        yearlyMetaEl.innerText = `${yearlyCount} ${yearlyCount === 1 ? 'expense' : 'expenses'} in ${currentYear}`;
+    }
+
+    if (monthlyTrendBadge) {
+        monthlyTrendBadge.className = 'trend-badge';
+        if (prevMonthTotal > 0) {
+            const diffPct = ((monthlyTotal - prevMonthTotal) / prevMonthTotal) * 100;
+            const rounded = Math.abs(diffPct).toFixed(0);
+            if (diffPct > 2) {
+                monthlyTrendBadge.classList.add('up');
+                monthlyTrendBadge.innerText = `▲ ${rounded}%`;
+                monthlyTrendBadge.title = `Up ${rounded}% vs last month (${formatCurrency(prevMonthTotal)})`;
+            } else if (diffPct < -2) {
+                monthlyTrendBadge.classList.add('down');
+                monthlyTrendBadge.innerText = `▼ ${rounded}%`;
+                monthlyTrendBadge.title = `Down ${rounded}% vs last month (${formatCurrency(prevMonthTotal)})`;
+            } else {
+                monthlyTrendBadge.classList.add('neutral');
+                monthlyTrendBadge.innerText = '≈ Flat';
+            }
+        } else if (monthlyTotal > 0) {
+            monthlyTrendBadge.classList.add('accent');
+            monthlyTrendBadge.innerText = 'Active';
+        } else {
+            monthlyTrendBadge.classList.add('neutral');
+            monthlyTrendBadge.innerText = '—';
+        }
+    }
+
     populateBreakdownMonths();
+    updateInsightsStrip();
     updateBreakdownChart();
     updateTrendChart();
     updateRecentList();
 };
+
+const getSelectedMonthYear = () => {
+    const selectedYM = breakdownMonthSelector.value;
+    if (!selectedYM) {
+        const now = new Date();
+        return { year: now.getFullYear(), month: now.getMonth() + 1, ym: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}` };
+    }
+    const [selYear, selMonth] = selectedYM.split('-').map(Number);
+    return { year: selYear, month: selMonth, ym: selectedYM };
+};
+
+const updateInsightsStrip = () => {
+    const { year, month } = getSelectedMonthYear();
+    const catTotals = {};
+    const accTotals = {};
+    let monthSum = 0;
+
+    expenses.forEach(exp => {
+        const expDate = new Date(exp.Date);
+        if (isNaN(expDate.getTime())) return;
+        if (expDate.getFullYear() === year && (expDate.getMonth() + 1) === month) {
+            const amount = parseFloat(exp.Amount) || 0;
+            const cat = exp.Category || 'Other';
+            const acc = exp['Paid From'] || 'Unknown';
+            catTotals[cat] = (catTotals[cat] || 0) + amount;
+            accTotals[acc] = (accTotals[acc] || 0) + amount;
+            monthSum += amount;
+        }
+    });
+
+    const topCat = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0];
+    const topAcc = Object.entries(accTotals).sort((a, b) => b[1] - a[1])[0];
+
+    const now = new Date();
+    const isCurrentMonth = (year === now.getFullYear() && month === (now.getMonth() + 1));
+    const daysDivisor = isCurrentMonth ? Math.max(1, now.getDate()) : new Date(year, month, 0).getDate();
+    const dailyAvg = monthSum / daysDivisor;
+
+    if (insightTopCatVal) {
+        insightTopCatVal.innerText = topCat ? `${topCat[0]} (${formatCompactCurrency(topCat[1])})` : '—';
+        insightTopCatBtn.dataset.filterValue = topCat ? topCat[0] : '';
+    }
+    if (insightDailyAvgVal) {
+        insightDailyAvgVal.innerText = formatCurrency(dailyAvg);
+    }
+    if (insightTopAccVal) {
+        insightTopAccVal.innerText = topAcc ? `${topAcc[0]} (${formatCompactCurrency(topAcc[1])})` : '—';
+        insightTopAccBtn.dataset.filterValue = topAcc ? topAcc[0] : '';
+    }
+
+    syncInsightPillsState();
+};
+
+const syncInsightPillsState = () => {
+    if (insightTopCatBtn) {
+        const isCatActive = activeFilter && activeFilter.type === 'category' && activeFilter.value === insightTopCatBtn.dataset.filterValue;
+        insightTopCatBtn.classList.toggle('active', !!isCatActive);
+    }
+    if (insightTopAccBtn) {
+        const isAccActive = activeFilter && activeFilter.type === 'account' && activeFilter.value === insightTopAccBtn.dataset.filterValue;
+        insightTopAccBtn.classList.toggle('active', !!isAccActive);
+    }
+};
+
+const setExpenseFilter = (filterObj) => {
+    if (
+        activeFilter &&
+        filterObj &&
+        activeFilter.type === filterObj.type &&
+        activeFilter.value === filterObj.value &&
+        activeFilter.monthYM === filterObj.monthYM
+    ) {
+        activeFilter = null;
+    } else {
+        activeFilter = filterObj;
+    }
+    syncInsightPillsState();
+    updateBreakdownChart();
+    updateRecentList();
+};
+
+if (insightTopCatBtn) {
+    insightTopCatBtn.addEventListener('click', () => {
+        const val = insightTopCatBtn.dataset.filterValue;
+        if (!val) return;
+        const { ym } = getSelectedMonthYear();
+        setExpenseFilter({ type: 'category', value: val, monthYM: ym, label: `Category: ${val}` });
+    });
+}
+
+if (insightTopAccBtn) {
+    insightTopAccBtn.addEventListener('click', () => {
+        const val = insightTopAccBtn.dataset.filterValue;
+        if (!val) return;
+        const { ym } = getSelectedMonthYear();
+        setExpenseFilter({ type: 'account', value: val, monthYM: ym, label: `Account: ${val}` });
+    });
+}
+
+if (insightDailyAvgBtn) {
+    insightDailyAvgBtn.addEventListener('click', () => {
+        trendMode = 'daily';
+        document.querySelectorAll('[data-trend-mode]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.trendMode === 'daily');
+        });
+        updateTrendChart();
+        trendChartCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+}
+
+if (clearFilterBtn) {
+    clearFilterBtn.addEventListener('click', () => {
+        activeFilter = null;
+        syncInsightPillsState();
+        updateBreakdownChart();
+        updateRecentList();
+    });
+}
+
+if (monthlySummaryCard) {
+    monthlySummaryCard.addEventListener('click', () => {
+        const now = new Date();
+        const label = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        showMonthBreakdown(now.getMonth(), now.getFullYear(), label);
+    });
+}
+
+if (yearlySummaryCard) {
+    yearlySummaryCard.addEventListener('click', () => {
+        openAllExpensesModal();
+    });
+}
 
 const populateBreakdownMonths = () => {
     const currentSelection = breakdownMonthSelector.value;
@@ -397,7 +716,7 @@ const updateBreakdownChart = () => {
     if (!selectedYM) return;
     
     const [selYear, selMonth] = selectedYM.split('-').map(Number);
-    const categoryTotals = {};
+    const totals = {};
     
     expenses.forEach(exp => {
         const expDate = new Date(exp.Date);
@@ -406,24 +725,57 @@ const updateBreakdownChart = () => {
         if (isNaN(expDate.getTime())) return;
         
         if (expDate.getFullYear() === selYear && (expDate.getMonth() + 1) === selMonth) {
-            const cat = exp.Category || "Other";
-            categoryTotals[cat] = (categoryTotals[cat] || 0) + amount;
+            const key = breakdownBy === 'account' ? (exp['Paid From'] || 'Unknown') : (exp.Category || 'Other');
+            totals[key] = (totals[key] || 0) + amount;
         }
     });
     
-    updateChart(categoryTotals);
+    updateChart(totals, selectedYM);
 };
 
 breakdownMonthSelector.addEventListener('change', () => {
-    selectedCategoryFilter = null;
+    activeFilter = null;
+    updateInsightsStrip();
     updateBreakdownChart();
+    if (trendMode === 'daily') {
+        updateTrendChart();
+    }
     updateRecentList();
+});
+
+document.querySelectorAll('[data-breakdown-by]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const mode = btn.dataset.breakdownBy;
+        if (mode === breakdownBy) return;
+        breakdownBy = mode;
+        document.querySelectorAll('[data-breakdown-by]').forEach(b => b.classList.toggle('active', b.dataset.breakdownBy === mode));
+        updateBreakdownChart();
+    });
+});
+
+if (toggleChartTypeBtn) {
+    toggleChartTypeBtn.addEventListener('click', () => {
+        breakdownChartType = breakdownChartType === 'bar' ? 'doughnut' : 'bar';
+        toggleChartTypeBtn.classList.toggle('active', breakdownChartType === 'doughnut');
+        updateBreakdownChart();
+        showToast(breakdownChartType === 'doughnut' ? 'Switched to Doughnut view' : 'Switched to Bar view');
+    });
+}
+
+document.querySelectorAll('[data-trend-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const mode = btn.dataset.trendMode;
+        if (mode === trendMode) return;
+        trendMode = mode;
+        document.querySelectorAll('[data-trend-mode]').forEach(b => b.classList.toggle('active', b.dataset.trendMode === mode));
+        updateTrendChart();
+    });
 });
 
 const renderExpenses = (expenseArray, container) => {
     container.innerHTML = "";
     if (expenseArray.length === 0) {
-        container.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1rem;'>No expenses found.</p>";
+        container.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1.25rem;'>No matching expenses found.</p>";
         return;
     }
     
@@ -431,22 +783,30 @@ const renderExpenses = (expenseArray, container) => {
         const div = document.createElement('div');
         div.className = 'recent-item';
         
-        const dateStr = new Date(exp.Date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        const d = new Date(exp.Date);
+        const dateStr = isNaN(d.getTime()) ? escapeHtml(exp.Date) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        const catMeta = getCategoryMeta(exp.Category);
+        const safeDesc = escapeHtml(exp.Description || exp.Category);
+        const safeCat = escapeHtml(exp.Category || 'Other');
+        const safeAcc = escapeHtml(exp['Paid From'] || 'Unknown');
         
         div.innerHTML = `
-            <div class="recent-item-info">
-                <h4>${exp.Description || exp.Category}</h4>
-                <p>${dateStr} • ${exp.Category} • ${exp['Paid From']}</p>
+            <div class="recent-item-left">
+                <div class="cat-avatar" style="background: ${catMeta.bg}; color: ${catMeta.color};">${catMeta.icon}</div>
+                <div class="recent-item-info">
+                    <h4>${safeDesc}</h4>
+                    <p>${dateStr} • ${safeCat} • ${safeAcc}</p>
+                </div>
             </div>
-            <div style="display: flex; align-items: center; gap: 1rem;">
+            <div class="recent-item-right">
                 <div class="recent-item-amount text-danger">
                     -${formatCurrency(parseFloat(exp.Amount) || 0)}
                 </div>
                 <button class="icon-btn edit-btn" data-row="${exp.id}" title="Edit Expense">
-                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                    <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 </button>
                 <button class="icon-btn delete-btn" data-row="${exp.id}" title="Delete Expense">
-                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                    <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                 </button>
             </div>
         `;
@@ -454,91 +814,42 @@ const renderExpenses = (expenseArray, container) => {
     });
 };
 
-const getRecentElements = () => {
-    let titleEl = document.getElementById('recent-expenses-title');
-    let clearBtn = document.getElementById('clear-category-filter-btn');
-    const recentCard = document.querySelector('.recent-card');
-
-    if (!titleEl && recentCard) {
-        titleEl = recentCard.querySelector('h3');
-        if (titleEl) titleEl.id = 'recent-expenses-title';
-    }
-
-    if (!clearBtn && recentCard) {
-        clearBtn = document.createElement('button');
-        clearBtn.id = 'clear-category-filter-btn';
-        clearBtn.style.cssText = 'display: none; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #f87171; padding: 0.25rem 0.65rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; cursor: pointer; align-items: center; gap: 0.3rem; transition: all 0.2s ease; margin-left: auto;';
-        clearBtn.innerHTML = '<span>Clear Filter</span> &times;';
-
-        if (titleEl) {
-            let headerWrapper = titleEl.parentElement;
-            if (headerWrapper === recentCard) {
-                headerWrapper = document.createElement('div');
-                headerWrapper.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;';
-                recentCard.insertBefore(headerWrapper, titleEl);
-                headerWrapper.appendChild(titleEl);
-                titleEl.style.margin = '0';
-            }
-            headerWrapper.appendChild(clearBtn);
-        }
-    }
-
-    if (clearBtn && !clearBtn.dataset.hasListener) {
-        clearBtn.dataset.hasListener = "true";
-        clearBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            selectedCategoryFilter = null;
-            updateBreakdownChart();
-            updateRecentList();
-        });
-    }
-
-    return { titleEl, clearBtn };
-};
-
 const updateRecentList = () => {
-    const { titleEl, clearBtn } = getRecentElements();
-    
-    if (selectedCategoryFilter) {
-        if (titleEl) {
-            titleEl.innerHTML = `Recent Expenses <span style="font-size: 0.85rem; font-weight: 500; color: #818cf8; margin-left: 0.35rem;">(${selectedCategoryFilter})</span>`;
+    let filtered = [...expenses].reverse();
+
+    if (activeFilter) {
+        filtered = filtered.filter(exp => {
+            const d = new Date(exp.Date);
+            if (isNaN(d.getTime())) return false;
+            const expYM = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            if (activeFilter.monthYM && expYM !== activeFilter.monthYM) return false;
+            if (activeFilter.type === 'category') return (exp.Category || 'Other') === activeFilter.value;
+            if (activeFilter.type === 'account') return (exp['Paid From'] || 'Unknown') === activeFilter.value;
+            if (activeFilter.type === 'day') return d.getDate() === Number(activeFilter.value);
+            return true;
+        });
+
+        const totalFiltered = filtered.reduce((sum, e) => sum + (parseFloat(e.Amount) || 0), 0);
+        if (activeFilterBanner && activeFilterLabel) {
+            activeFilterLabel.innerText = `${activeFilter.label} • ${filtered.length} items (${formatCurrency(totalFiltered)})`;
+            activeFilterBanner.classList.remove('hidden');
         }
-        if (clearBtn) {
-            clearBtn.style.display = 'inline-flex';
+        if (recentCountBadge) {
+            recentCountBadge.innerText = `${filtered.length} matched`;
         }
-        
-        // Filter all-time expenses for this category, latest on top
-        const filtered = expenses
-            .filter(exp => (exp.Category || "Other").trim().toLowerCase() === selectedCategoryFilter.trim().toLowerCase())
-            .sort((a, b) => new Date(b.Date) - new Date(a.Date));
-            
-        renderExpenses(filtered, recentExpensesList);
+        renderExpenses(filtered.slice(0, 12), recentExpensesList);
     } else {
-        if (titleEl) {
-            titleEl.innerText = 'Recent Expenses';
+        if (activeFilterBanner) activeFilterBanner.classList.add('hidden');
+        const recent = filtered.slice(0, 5);
+        if (recentCountBadge) {
+            recentCountBadge.innerText = `${recent.length} of ${expenses.length}`;
         }
-        if (clearBtn) {
-            clearBtn.style.display = 'none';
-        }
-        
-        // Default: 5 most recent expenses, newest on top
-        const recent = [...expenses]
-            .sort((a, b) => new Date(b.Date) - new Date(a.Date))
-            .slice(0, 5);
         renderExpenses(recent, recentExpensesList);
     }
 };
 
-// Event Delegation for Edit & Delete buttons & Clear Filter
+// Event Delegation for Edit & Delete buttons
 document.getElementById('app-container').addEventListener('click', async (e) => {
-    const clearFilterBtn = e.target.closest('#clear-category-filter-btn');
-    if (clearFilterBtn) {
-        selectedCategoryFilter = null;
-        updateBreakdownChart();
-        updateRecentList();
-        return;
-    }
-
     const editBtn = e.target.closest('.edit-btn');
     const deleteBtn = e.target.closest('.delete-btn');
     
@@ -574,7 +885,6 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
     
     if (deleteBtn) {
         const row = deleteBtn.getAttribute('data-row');
-        const expToDelete = expenses.find(e => e.id == row);
         
         if (confirm("Are you sure you want to delete this expense?")) {
             showLoading("Deleting Expense...");
@@ -583,8 +893,9 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
                 expenses = expenses.filter(exp => exp.id != row);
                 updateDashboard();
                 if (allExpensesModal.classList.contains('show')) {
-                    renderExpenses([...expenses].reverse(), allExpensesList);
+                    renderFilteredAllExpenses();
                 }
+                showToast('Expense deleted');
             } catch (error) {
                 console.error("Error deleting expense:", error);
                 alert("Failed to delete expense.");
@@ -601,40 +912,29 @@ let touchStartY = 0;
 let touchStartTime = 0;
 let lastChartSelectTime = 0;
 
-const handleChartCategorySelect = (clientY) => {
-    if (!chartInstance || !chartInstance.scales || !chartInstance.scales.y) return;
-    
+const handleChartBarTap = (clientY) => {
+    if (breakdownChartType !== 'bar' || !chartInstance || !chartInstance.scales || !chartInstance.scales.y) return;
+
     const now = Date.now();
     if (now - lastChartSelectTime < 300) return;
-    
+
     const rect = categoryChartCanvas.getBoundingClientRect();
     const clickY = clientY - rect.top;
     const yScale = chartInstance.scales.y;
-    
+
     if (clickY < yScale.top - 15 || clickY > yScale.bottom + 15) return;
-    
+
     const rawIndex = yScale.getValueForPixel(clickY);
     if (isNaN(rawIndex)) return;
-    
+
     const index = Math.round(rawIndex);
     const labels = chartInstance.data.labels;
     if (index >= 0 && index < labels.length) {
         lastChartSelectTime = now;
-        const clickedCategory = labels[index];
-        if (selectedCategoryFilter && selectedCategoryFilter.trim().toLowerCase() === clickedCategory.trim().toLowerCase()) {
-            selectedCategoryFilter = null;
-        } else {
-            selectedCategoryFilter = clickedCategory;
-        }
-        updateBreakdownChart();
-        updateRecentList();
-        
-        if (selectedCategoryFilter) {
-            const recentCard = document.querySelector('.recent-card');
-            if (recentCard) {
-                recentCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        }
+        const label = labels[index];
+        const { ym } = getSelectedMonthYear();
+        const prefix = breakdownBy === 'account' ? 'Account' : 'Category';
+        setExpenseFilter({ type: breakdownBy, value: label, monthYM: ym, label: `${prefix}: ${label}` });
     }
 };
 
@@ -648,58 +948,100 @@ categoryChartCanvas.addEventListener('pointerup', (e) => {
     const deltaX = Math.abs(e.clientX - touchStartX);
     const deltaY = Math.abs(e.clientY - touchStartY);
     const duration = Date.now() - touchStartTime;
-    // Intentional tap/click (not a scroll gesture)
     if (deltaX < 15 && deltaY < 15 && duration < 500) {
-        handleChartCategorySelect(e.clientY);
+        handleChartBarTap(e.clientY);
     }
 });
 
-const updateChart = (categoryTotals) => {
-    // Convert to array and sort descending by amount
-    const sortedCategories = Object.entries(categoryTotals)
-        .sort((a, b) => b[1] - a[1]);
-        
-    const labels = sortedCategories.map(item => item[0]);
-    const data = sortedCategories.map(item => item[1]);
-    
-    // Nice color palette for dark mode
-    const colors = [
-        '#6366f1', '#ef4444', '#10b981', '#f59e0b', '#3b82f6',
-        '#ec4899', '#8b5cf6', '#14b8a6', '#f43f5e', '#a855f7',
-        '#f97316', '#06b6d4', '#84cc16'
+const updateChart = (totalsMap, selectedYM) => {
+    const sortedItems = Object.entries(totalsMap).sort((a, b) => b[1] - a[1]);
+    const labels = sortedItems.map(item => item[0]);
+    const data = sortedItems.map(item => item[1]);
+    const totalSum = data.reduce((a, b) => a + b, 0);
+
+    const baseColors = [
+        '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#3b82f6',
+        '#8b5cf6', '#14b8a6', '#f43f5e', '#a855f7', '#f97316',
+        '#06b6d4', '#84cc16', '#ef4444'
     ];
-    
+
+    const bgColors = labels.map((lbl, i) => {
+        const hex = baseColors[i % baseColors.length];
+        if (
+            activeFilter &&
+            activeFilter.type === breakdownBy &&
+            activeFilter.monthYM === selectedYM &&
+            activeFilter.value !== lbl
+        ) {
+            return `${hex}44`; // Dim unselected items
+        }
+        return hex;
+    });
+
     if (chartInstance) {
         chartInstance.destroy();
     }
-    
-    // Dynamically adjust height if there are many labels
+
     const chartContainer = categoryChartCanvas.parentElement;
-    if (labels.length > 5) {
+    if (breakdownChartType === 'bar' && labels.length > 5) {
         chartContainer.style.height = `${Math.max(250, labels.length * 40)}px`;
     } else {
         chartContainer.style.height = '250px';
     }
-    
-    const backgroundColors = labels.map((cat, i) => {
-        const col = colors[i % colors.length];
-        if (!selectedCategoryFilter) return col;
-        return cat.trim().toLowerCase() === selectedCategoryFilter.trim().toLowerCase()
-            ? col
-            : (col + '44');
-    });
 
-    const borderColors = labels.map((cat) => {
-        if (!selectedCategoryFilter) return 'transparent';
-        return cat.trim().toLowerCase() === selectedCategoryFilter.trim().toLowerCase()
-            ? '#ffffff'
-            : 'transparent';
-    });
+    if (labels.length === 0) {
+        chartInstance = new Chart(categoryChartCanvas, {
+            type: 'doughnut',
+            data: { labels: ['No data'], datasets: [{ data: [1], backgroundColor: ['rgba(255,255,255,0.06)'], borderWidth: 0 }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, cutout: '72%' }
+        });
+        return;
+    }
 
-    const borderWidths = labels.map((cat) => {
-        if (!selectedCategoryFilter) return 0;
-        return cat.trim().toLowerCase() === selectedCategoryFilter.trim().toLowerCase() ? 2 : 0;
-    });
+    if (breakdownChartType === 'doughnut') {
+        chartInstance = new Chart(categoryChartCanvas, {
+            type: 'doughnut',
+            data: {
+                labels,
+                datasets: [{
+                    data,
+                    backgroundColor: bgColors,
+                    borderWidth: 2,
+                    borderColor: 'rgba(15, 17, 26, 0.8)',
+                    hoverOffset: 8
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '64%',
+                animation: { duration: 480, easing: 'easeOutQuart' },
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: { color: '#cbd5e1', font: { family: 'Inter', size: 11 }, boxWidth: 12, padding: 12 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => {
+                                const val = context.parsed;
+                                const pct = totalSum > 0 ? ((val / totalSum) * 100).toFixed(1) : 0;
+                                return ` ${formatCurrency(val)} (${pct}%)`;
+                            }
+                        }
+                    }
+                },
+                onClick: (e, elements) => {
+                    if (elements.length > 0) {
+                        const label = labels[elements[0].index];
+                        const prefix = breakdownBy === 'account' ? 'Account' : 'Category';
+                        setExpenseFilter({ type: breakdownBy, value: label, monthYM: selectedYM, label: `${prefix}: ${label}` });
+                    }
+                }
+            }
+        });
+        return;
+    }
 
     chartInstance = new Chart(categoryChartCanvas, {
         type: 'bar',
@@ -707,50 +1049,50 @@ const updateChart = (categoryTotals) => {
             labels: labels,
             datasets: [{
                 data: data,
-                backgroundColor: backgroundColors,
-                borderColor: borderColors,
-                borderWidth: borderWidths,
-                borderRadius: 4
+                backgroundColor: bgColors,
+                borderWidth: 0,
+                borderRadius: 6,
+                hoverBackgroundColor: labels.map((_, i) => baseColors[i % baseColors.length])
             }]
         },
         options: {
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
+            animation: { duration: 480, easing: 'easeOutQuart' },
             layout: {
-                padding: { right: 80, left: 5 }
-            },
-            onHover: (event, chartElement) => {
-                if (event.native && event.native.target) {
-                    event.native.target.style.cursor = (chartElement && chartElement.length > 0) ? 'pointer' : 'default';
-                }
-            },
-            onClick: (event, elements, chart) => {
-                const clientY = (event.native && event.native.clientY) || (event.y !== undefined ? event.y + chart.canvas.getBoundingClientRect().top : null);
-                if (clientY !== null) {
-                    handleChartCategorySelect(clientY);
-                }
+                padding: { right: 92 }
             },
             plugins: {
-                legend: {
-                    display: false
-                },
+                legend: { display: false },
                 tooltip: {
-                    enabled: false
+                    callbacks: {
+                        label: (context) => {
+                            const val = context.parsed.x;
+                            const pct = totalSum > 0 ? ((val / totalSum) * 100).toFixed(1) : 0;
+                            return ` ${formatCurrency(val)} (${pct}%)`;
+                        }
+                    }
                 }
             },
             scales: {
-                x: {
-                    display: false,
-                    beginAtZero: true,
-                },
+                x: { display: false, beginAtZero: true },
                 y: {
                     grid: { display: false },
-                    ticks: { 
-                        color: '#94a3b8', 
-                        font: { family: 'Inter', size: window.innerWidth < 480 ? 11 : 12 },
-                        autoSkip: false
-                    }
+                    ticks: { color: '#cbd5e1', font: { family: 'Inter', size: 12 } }
+                }
+            },
+            onClick: (e, elements, chart) => {
+                const clientY = (e.native && e.native.clientY) || (e.y !== undefined ? e.y + chart.canvas.getBoundingClientRect().top : null);
+                if (clientY !== null) {
+                    handleChartBarTap(clientY);
+                } else if (elements.length > 0) {
+                    const now = Date.now();
+                    if (now - lastChartSelectTime < 300) return;
+                    lastChartSelectTime = now;
+                    const label = labels[elements[0].index];
+                    const prefix = breakdownBy === 'account' ? 'Account' : 'Category';
+                    setExpenseFilter({ type: breakdownBy, value: label, monthYM: selectedYM, label: `${prefix}: ${label}` });
                 }
             }
         },
@@ -759,20 +1101,18 @@ const updateChart = (categoryTotals) => {
             afterDatasetsDraw: (chart) => {
                 const { ctx } = chart;
                 ctx.save();
-                ctx.font = '500 12px Inter, sans-serif';
+                ctx.font = '500 11px Inter, sans-serif';
+                ctx.fillStyle = '#f8fafc';
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'middle';
-                
+
                 chart.data.datasets.forEach((dataset, i) => {
                     const meta = chart.getDatasetMeta(i);
                     meta.data.forEach((bar, index) => {
                         const value = dataset.data[index];
                         if (value > 0) {
-                            const cat = labels[index];
-                            const isSelected = !selectedCategoryFilter || (cat && cat.trim().toLowerCase() === selectedCategoryFilter.trim().toLowerCase());
-                            ctx.fillStyle = isSelected ? '#f8fafc' : '#64748b';
-                            const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
-                            ctx.fillText(formatted, bar.x + 8, bar.y);
+                            const pct = totalSum > 0 ? Math.round((value / totalSum) * 100) : 0;
+                            ctx.fillText(`${formatCompactCurrency(value)} (${pct}%)`, bar.x + 8, bar.y);
                         }
                     });
                 });
@@ -783,6 +1123,86 @@ const updateChart = (categoryTotals) => {
 };
 
 const updateTrendChart = () => {
+    if (trendChartInstance) {
+        trendChartInstance.destroy();
+    }
+
+    const ctx = trendChartCanvas.getContext('2d');
+    const barGradient = ctx.createLinearGradient(0, 0, 0, 240);
+    barGradient.addColorStop(0, 'rgba(99, 102, 241, 0.92)');
+    barGradient.addColorStop(1, 'rgba(99, 102, 241, 0.25)');
+
+    if (trendMode === 'daily') {
+        const { year, month, ym } = getSelectedMonthYear();
+        const daysInMonth = new Date(year, month, 0).getDate();
+        const monthName = new Date(year, month - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        if (trendCardTitle) trendCardTitle.innerText = `Daily Pulse (${monthName})`;
+        if (trendCardHint) trendCardHint.innerText = 'Tap a day bar to filter expenses';
+
+        const dailyTotals = Array(daysInMonth).fill(0);
+        expenses.forEach(exp => {
+            const d = new Date(exp.Date);
+            if (isNaN(d.getTime())) return;
+            if (d.getFullYear() === year && (d.getMonth() + 1) === month) {
+                const dayIdx = d.getDate() - 1;
+                if (dayIdx >= 0 && dayIdx < daysInMonth) {
+                    dailyTotals[dayIdx] += (parseFloat(exp.Amount) || 0);
+                }
+            }
+        });
+
+        const dayLabels = Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
+        trendChartInstance = new Chart(trendChartCanvas, {
+            type: 'bar',
+            data: {
+                labels: dayLabels,
+                datasets: [{
+                    label: 'Daily Spend',
+                    data: dailyTotals,
+                    backgroundColor: barGradient,
+                    borderColor: '#818cf8',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 420 },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(255, 255, 255, 0.08)' },
+                        ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            title: (items) => `${monthName} • Day ${items[0].label}`,
+                            label: (c) => ` ${formatCurrency(c.parsed.y)}`
+                        }
+                    }
+                },
+                onClick: (e, elements) => {
+                    if (elements.length > 0) {
+                        const dayNum = Number(dayLabels[elements[0].index]);
+                        setExpenseFilter({ type: 'day', value: String(dayNum), monthYM: ym, label: `Day ${dayNum} (${monthName})` });
+                    }
+                }
+            }
+        });
+        return;
+    }
+
+    if (trendCardTitle) trendCardTitle.innerText = 'Last 6 Months Trend';
+    if (trendCardHint) trendCardHint.innerText = 'Tap a bar for account split';
+
     // Generate last 6 months labels
     const labels = [];
     const monthlyData = [];
@@ -794,27 +1214,15 @@ const updateTrendChart = () => {
         monthlyData.push({ month: d.getMonth(), year: d.getFullYear(), total: 0 });
     }
     
-    // Sum up expenses
     expenses.forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
-        
         const amount = parseFloat(exp.Amount) || 0;
-        const eMonth = expDate.getMonth();
-        const eYear = expDate.getFullYear();
-        
-        // Find if this matches one of our 6 months
-        const target = monthlyData.find(m => m.month === eMonth && m.year === eYear);
-        if (target) {
-            target.total += amount;
-        }
+        const target = monthlyData.find(m => m.month === expDate.getMonth() && m.year === expDate.getFullYear());
+        if (target) target.total += amount;
     });
     
     const data = monthlyData.map(m => m.total);
-    
-    if (trendChartInstance) {
-        trendChartInstance.destroy();
-    }
     
     trendChartInstance = new Chart(trendChartCanvas, {
         type: 'bar',
@@ -827,47 +1235,50 @@ const updateTrendChart = () => {
                     data: data,
                     borderColor: '#10b981',
                     backgroundColor: '#10b981',
-                    borderWidth: 2,
-                    tension: 0.3,
+                    borderWidth: 2.5,
+                    pointRadius: 4,
+                    pointHoverRadius: 7,
+                    pointBackgroundColor: '#10b981',
+                    pointBorderColor: '#090b12',
+                    pointBorderWidth: 2,
+                    tension: 0.35,
                     fill: false
                 },
                 {
                     type: 'bar',
                     label: 'Expenses',
                     data: data,
-                    backgroundColor: 'rgba(99, 102, 241, 0.7)',
-                    borderColor: '#6366f1',
+                    backgroundColor: barGradient,
+                    borderColor: '#818cf8',
                     borderWidth: 1,
-                    borderRadius: 4
+                    borderRadius: 6
                 }
             ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            animation: { duration: 500, easing: 'easeOutQuart' },
             scales: {
                 y: {
                     beginAtZero: true,
-                    grid: {
-                        color: 'rgba(255, 255, 255, 0.1)'
-                    },
-                    ticks: {
-                        color: '#94a3b8'
-                    }
+                    grid: { color: 'rgba(255, 255, 255, 0.08)' },
+                    ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
                 },
                 x: {
-                    grid: {
-                        display: false
-                    },
-                    ticks: {
-                        color: '#94a3b8'
-                    }
+                    grid: { display: false },
+                    ticks: { color: '#cbd5e1' }
                 }
             },
             plugins: {
                 legend: {
                     position: 'top',
-                    labels: { color: '#94a3b8', font: { family: 'Inter' } }
+                    labels: { color: '#cbd5e1', font: { family: 'Inter', size: 11 }, usePointStyle: true }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (c) => ` ${c.dataset.label}: ${formatCurrency(c.parsed.y)}`
+                    }
                 }
             },
             onClick: (e, elements) => {
@@ -880,11 +1291,11 @@ const updateTrendChart = () => {
         },
         plugins: [{
             id: 'barTotal',
-            afterDatasetsDraw: (chart, args, pluginOptions) => {
+            afterDatasetsDraw: (chart) => {
                 const { ctx } = chart;
                 ctx.save();
-                ctx.font = '600 11px Inter, sans-serif';
-                ctx.fillStyle = '#f8fafc';
+                ctx.font = '600 10.5px Inter, sans-serif';
+                ctx.fillStyle = '#e2e8f0';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'bottom';
                 chart.data.datasets.forEach((dataset, i) => {
@@ -893,7 +1304,7 @@ const updateTrendChart = () => {
                         meta.data.forEach((bar, index) => {
                             const value = dataset.data[index];
                             if (value > 0) {
-                                ctx.fillText(value, bar.x, bar.y - 5);
+                                ctx.fillText(formatCompactCurrency(value), bar.x, bar.y - 6);
                             }
                         });
                     }
@@ -941,7 +1352,7 @@ const showMonthBreakdown = (month, year, label) => {
                 data: sortedAccounts.map(a => a[1]),
                 backgroundColor: colors.slice(0, sortedAccounts.length),
                 borderWidth: 0,
-                hoverOffset: 4
+                hoverOffset: 6
             }]
         },
         options: {
@@ -950,7 +1361,12 @@ const showMonthBreakdown = (month, year, label) => {
             plugins: {
                 legend: {
                     position: 'right',
-                    labels: { color: '#94a3b8', font: { family: 'Inter' } }
+                    labels: { color: '#cbd5e1', font: { family: 'Inter' } }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (c) => ` ${formatCurrency(c.parsed)}`
+                    }
                 }
             },
             cutout: '70%'
@@ -972,7 +1388,7 @@ const showMonthBreakdown = (month, year, label) => {
             
             div.innerHTML = `
                 <div>
-                    <h4 style="margin: 0; font-size: 0.95rem;">${account}</h4>
+                    <h4 style="margin: 0; font-size: 0.95rem;">${escapeHtml(account)}</h4>
                     <span style="font-size: 0.8rem; color: var(--text-muted);">${percent}%</span>
                 </div>
                 <div style="font-weight: 600;">${formatCurrency(amount)}</div>
@@ -987,6 +1403,98 @@ const showMonthBreakdown = (month, year, label) => {
     breakdownModal.classList.add('show');
     document.body.style.overflow = 'hidden';
 };
+
+// All Expenses Modal Search & Filter Logic
+const populateAllExpenseFilters = () => {
+    if (!allMonthFilter || !allCategoryFilter) return;
+
+    const monthsSet = new Set();
+    const catsSet = new Set();
+    expenses.forEach(exp => {
+        const d = new Date(exp.Date);
+        if (!isNaN(d.getTime())) {
+            monthsSet.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        }
+        if (exp.Category) catsSet.add(exp.Category);
+    });
+
+    const prevMonth = allMonthFilter.value || 'all';
+    allMonthFilter.innerHTML = '<option value="all">All Months</option>';
+    Array.from(monthsSet).sort().reverse().forEach(ym => {
+        const [y, m] = ym.split('-');
+        const label = new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        const opt = document.createElement('option');
+        opt.value = ym;
+        opt.innerText = label;
+        allMonthFilter.appendChild(opt);
+    });
+    allMonthFilter.value = Array.from(monthsSet).includes(prevMonth) ? prevMonth : 'all';
+
+    const prevCat = allCategoryFilter.value || 'all';
+    allCategoryFilter.innerHTML = '<option value="all">All Categories</option>';
+    Array.from(catsSet).sort().forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.innerText = cat;
+        allCategoryFilter.appendChild(opt);
+    });
+    allCategoryFilter.value = Array.from(catsSet).includes(prevCat) ? prevCat : 'all';
+};
+
+const renderFilteredAllExpenses = () => {
+    const query = (allSearchInput ? allSearchInput.value : '').trim().toLowerCase();
+    const monthVal = allMonthFilter ? allMonthFilter.value : 'all';
+    const catVal = allCategoryFilter ? allCategoryFilter.value : 'all';
+
+    const filtered = [...expenses].reverse().filter(exp => {
+        if (monthVal !== 'all') {
+            const d = new Date(exp.Date);
+            if (isNaN(d.getTime())) return false;
+            const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            if (ym !== monthVal) return false;
+        }
+        if (catVal !== 'all' && (exp.Category || '') !== catVal) return false;
+        if (query) {
+            const hay = `${exp.Description || ''} ${exp.Category || ''} ${exp['Paid From'] || ''} ${exp.Amount || ''}`.toLowerCase();
+            if (!hay.includes(query)) return false;
+        }
+        return true;
+    });
+
+    const total = filtered.reduce((sum, e) => sum + (parseFloat(e.Amount) || 0), 0);
+    if (allFilteredSummary) {
+        allFilteredSummary.innerText = `${filtered.length} ${filtered.length === 1 ? 'item' : 'items'} • ${formatCurrency(total)}`;
+    }
+    renderExpenses(filtered, allExpensesList);
+};
+
+const openAllExpensesModal = () => {
+    if (allSearchInput) allSearchInput.value = '';
+    populateAllExpenseFilters();
+    renderFilteredAllExpenses();
+    allExpensesModal.classList.add('show');
+    document.body.style.overflow = 'hidden';
+};
+
+if (allSearchInput) allSearchInput.addEventListener('input', renderFilteredAllExpenses);
+if (allMonthFilter) allMonthFilter.addEventListener('change', renderFilteredAllExpenses);
+if (allCategoryFilter) allCategoryFilter.addEventListener('change', renderFilteredAllExpenses);
+
+// Quick Amount Chips
+if (quickAmountsEl && expAmountInput) {
+    quickAmountsEl.addEventListener('click', (e) => {
+        const chip = e.target.closest('.quick-amt-chip');
+        if (!chip) return;
+        const val = chip.dataset.amt;
+        if (val === 'clear') {
+            expAmountInput.value = '';
+        } else {
+            const current = parseFloat(expAmountInput.value) || 0;
+            expAmountInput.value = (current + parseFloat(val)).toString();
+        }
+        expAmountInput.focus();
+    });
+}
 
 // Modal Logic
 fabAdd.addEventListener('click', () => {
@@ -1019,15 +1527,30 @@ closeBreakdownBtn.addEventListener('click', () => {
     document.body.style.overflow = '';
 });
 
-viewAllBtn.addEventListener('click', () => {
-    renderExpenses([...expenses].reverse(), allExpensesList);
-    allExpensesModal.classList.add('show');
-    document.body.style.overflow = 'hidden';
-});
+viewAllBtn.addEventListener('click', openAllExpensesModal);
 
 closeAllExpensesBtn.addEventListener('click', () => {
     allExpensesModal.classList.remove('show');
     document.body.style.overflow = '';
+});
+
+// Close modals on backdrop tap or Escape key
+document.querySelectorAll('.modal').forEach(modal => {
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+            modal.classList.remove('show');
+            document.body.style.overflow = '';
+        }
+    });
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        document.querySelectorAll('.modal.show').forEach(modal => {
+            modal.classList.remove('show');
+        });
+        document.body.style.overflow = '';
+    }
 });
 
 // Form Submission
@@ -1097,7 +1620,8 @@ addExpenseForm.addEventListener('submit', async (e) => {
         
         updateDashboard();
         if (allExpensesModal.classList.contains('show')) {
-            renderExpenses([...expenses].reverse(), allExpensesList);
+            populateAllExpenseFilters();
+            renderFilteredAllExpenses();
         }
         addExpenseForm.reset();
         addModal.classList.remove('show');
@@ -1227,23 +1751,28 @@ addOptionForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const newVal = newOptionInput.value.trim();
     if (!newVal) return;
-    
+
+    appSettings.paidFrom = appSettings.paidFrom || [];
+    appSettings.categories = appSettings.categories || [];
+    const key = currentManagingOption === 'paid_from' ? 'paidFrom' : 'categories';
+    if (appSettings[key].includes(newVal)) {
+        showToast(`"${newVal}" already exists`);
+        return;
+    }
+
+    const updatedSettings = {
+        ...appSettings,
+        [key]: [...appSettings[key], newVal]
+    };
+
     showLoading("Adding Option...");
     try {
-        await db.collection("settings").doc(currentProfile).set(appSettings);
-        const result = { status: "success" };
-        if (result.status === "error") {
-            alert("Error adding option: " + (result.error || "Unknown error"));
-        } else {
-            if (currentManagingOption === 'paid_from') {
-                if (!appSettings.paidFrom.includes(newVal)) appSettings.paidFrom.push(newVal);
-            } else {
-                if (!appSettings.categories.includes(newVal)) appSettings.categories.push(newVal);
-            }
-            populateDropdowns();
-            renderManageOptions();
-            addOptionForm.reset();
-        }
+        await db.collection("settings").doc(currentProfile).set(updatedSettings, { merge: true });
+        appSettings = updatedSettings;
+        populateDropdowns();
+        renderManageOptions();
+        addOptionForm.reset();
+        showToast(`Added "${newVal}"`);
     } catch (error) {
         console.error("Add Option Error:", error);
         alert("Failed to add option. Network error.");
@@ -1258,21 +1787,21 @@ manageOptionsList.addEventListener('click', async (e) => {
     if (deleteBtn) {
         const val = deleteBtn.getAttribute('data-val');
         if (confirm(`Are you sure you want to delete "${val}"?`)) {
+            appSettings.paidFrom = appSettings.paidFrom || [];
+            appSettings.categories = appSettings.categories || [];
+            const key = currentManagingOption === 'paid_from' ? 'paidFrom' : 'categories';
+            const updatedSettings = {
+                ...appSettings,
+                [key]: appSettings[key].filter(v => v !== val)
+            };
+
             showLoading("Deleting Option...");
             try {
-                await db.collection("settings").doc(currentProfile).set(appSettings);
-        const result = { status: "success" };
-        if (result.status === "error") {
-                    alert("Error deleting option: " + (result.error || "Unknown error"));
-                } else {
-                    if (currentManagingOption === 'paid_from') {
-                        appSettings.paidFrom = appSettings.paidFrom.filter(v => v !== val);
-                    } else {
-                        appSettings.categories = appSettings.categories.filter(v => v !== val);
-                    }
-                    populateDropdowns();
-                    renderManageOptions();
-                }
+                await db.collection("settings").doc(currentProfile).set(updatedSettings, { merge: true });
+                appSettings = updatedSettings;
+                populateDropdowns();
+                renderManageOptions();
+                showToast(`Removed "${val}"`);
             } catch (error) {
                 console.error("Delete Option Error:", error);
                 alert("Failed to delete option. Network error.");
