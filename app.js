@@ -83,8 +83,6 @@ const insightDailyAvgBtn = document.getElementById('insight-daily-avg');
 const insightDailyAvgVal = document.getElementById('insight-daily-avg-val');
 const insightDailyAvgBadge = document.getElementById('insight-daily-avg-badge');
 const insightDailyAvgSub = document.getElementById('insight-daily-avg-sub');
-const insightTopAccBtn = document.getElementById('insight-top-account');
-const insightTopAccVal = document.getElementById('insight-top-acc-val');
 
 const trendCardTitle = document.getElementById('trend-card-title');
 const trendCardHint = document.getElementById('trend-card-hint');
@@ -562,7 +560,6 @@ const updateInsightsStrip = () => {
     const prevMonthName = prevDate.toLocaleDateString('en-IN', { month: 'short' });
 
     const catTotals = {};
-    const accTotals = {};
     let monthSum = 0;
     let prevMonthSum = 0;
 
@@ -575,9 +572,7 @@ const updateInsightsStrip = () => {
 
         if (eYear === year && eMonth === month) {
             const cat = exp.Category || 'Other';
-            const acc = exp['Paid From'] || 'Unknown';
             catTotals[cat] = (catTotals[cat] || 0) + amount;
-            accTotals[acc] = (accTotals[acc] || 0) + amount;
             monthSum += amount;
         } else if (eYear === prevYear && eMonth === prevMonth) {
             prevMonthSum += amount;
@@ -585,7 +580,6 @@ const updateInsightsStrip = () => {
     });
 
     const topCat = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0];
-    const topAcc = Object.entries(accTotals).sort((a, b) => b[1] - a[1])[0];
 
     const now = new Date();
     const isCurrentMonth = (year === now.getFullYear() && month === (now.getMonth() + 1));
@@ -630,11 +624,6 @@ const updateInsightsStrip = () => {
             if (insightDailyAvgBtn) insightDailyAvgBtn.title = 'Daily average this month';
         }
     }
-    if (insightTopAccVal) {
-        insightTopAccVal.innerText = topAcc ? `${topAcc[0]} (${formatCompactCurrency(topAcc[1])})` : '—';
-        insightTopAccBtn.dataset.filterValue = topAcc ? topAcc[0] : '';
-    }
-
     syncInsightPillsState();
 };
 
@@ -642,10 +631,6 @@ const syncInsightPillsState = () => {
     if (insightTopCatBtn) {
         const isCatActive = activeFilter && activeFilter.type === 'category' && activeFilter.value === insightTopCatBtn.dataset.filterValue;
         insightTopCatBtn.classList.toggle('active', !!isCatActive);
-    }
-    if (insightTopAccBtn) {
-        const isAccActive = activeFilter && activeFilter.type === 'account' && activeFilter.value === insightTopAccBtn.dataset.filterValue;
-        insightTopAccBtn.classList.toggle('active', !!isAccActive);
     }
 };
 
@@ -672,15 +657,6 @@ if (insightTopCatBtn) {
         if (!val) return;
         const { ym } = getSelectedMonthYear();
         setExpenseFilter({ type: 'category', value: val, monthYM: ym, label: `Category: ${val}` });
-    });
-}
-
-if (insightTopAccBtn) {
-    insightTopAccBtn.addEventListener('click', () => {
-        const val = insightTopAccBtn.dataset.filterValue;
-        if (!val) return;
-        const { ym } = getSelectedMonthYear();
-        setExpenseFilter({ type: 'account', value: val, monthYM: ym, label: `Account: ${val}` });
     });
 }
 

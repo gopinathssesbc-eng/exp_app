@@ -534,8 +534,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* Insights Strip */
 .insights-strip {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.65rem;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.9rem;
     margin-bottom: 1.25rem;
 }
 
