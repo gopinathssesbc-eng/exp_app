@@ -81,6 +81,8 @@ const insightTopCatBtn = document.getElementById('insight-top-category');
 const insightTopCatVal = document.getElementById('insight-top-cat-val');
 const insightDailyAvgBtn = document.getElementById('insight-daily-avg');
 const insightDailyAvgVal = document.getElementById('insight-daily-avg-val');
+const insightDailyAvgBadge = document.getElementById('insight-daily-avg-badge');
+const insightDailyAvgSub = document.getElementById('insight-daily-avg-sub');
 const insightTopAccBtn = document.getElementById('insight-top-account');
 const insightTopAccVal = document.getElementById('insight-top-acc-val');
 
@@ -554,20 +556,31 @@ const getSelectedMonthYear = () => {
 
 const updateInsightsStrip = () => {
     const { year, month } = getSelectedMonthYear();
+    const prevDate = new Date(year, month - 2, 1);
+    const prevYear = prevDate.getFullYear();
+    const prevMonth = prevDate.getMonth() + 1;
+    const prevMonthName = prevDate.toLocaleDateString('en-IN', { month: 'short' });
+
     const catTotals = {};
     const accTotals = {};
     let monthSum = 0;
+    let prevMonthSum = 0;
 
     expenses.forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
-        if (expDate.getFullYear() === year && (expDate.getMonth() + 1) === month) {
-            const amount = parseFloat(exp.Amount) || 0;
+        const amount = parseFloat(exp.Amount) || 0;
+        const eYear = expDate.getFullYear();
+        const eMonth = expDate.getMonth() + 1;
+
+        if (eYear === year && eMonth === month) {
             const cat = exp.Category || 'Other';
             const acc = exp['Paid From'] || 'Unknown';
             catTotals[cat] = (catTotals[cat] || 0) + amount;
             accTotals[acc] = (accTotals[acc] || 0) + amount;
             monthSum += amount;
+        } else if (eYear === prevYear && eMonth === prevMonth) {
+            prevMonthSum += amount;
         }
     });
 
@@ -579,12 +592,43 @@ const updateInsightsStrip = () => {
     const daysDivisor = isCurrentMonth ? Math.max(1, now.getDate()) : new Date(year, month, 0).getDate();
     const dailyAvg = monthSum / daysDivisor;
 
+    const prevDaysInMonth = new Date(prevYear, prevMonth, 0).getDate();
+    const prevDailyAvg = prevMonthSum / prevDaysInMonth;
+
     if (insightTopCatVal) {
         insightTopCatVal.innerText = topCat ? `${topCat[0]} (${formatCompactCurrency(topCat[1])})` : '—';
         insightTopCatBtn.dataset.filterValue = topCat ? topCat[0] : '';
     }
     if (insightDailyAvgVal) {
         insightDailyAvgVal.innerText = formatCurrency(dailyAvg);
+    }
+    if (insightDailyAvgBadge) {
+        insightDailyAvgBadge.className = 'trend-badge insight-delta';
+        if (prevDailyAvg > 0) {
+            const diffPct = ((dailyAvg - prevDailyAvg) / prevDailyAvg) * 100;
+            const rounded = Math.abs(diffPct).toFixed(0);
+            if (diffPct > 1) {
+                insightDailyAvgBadge.classList.add('up');
+                insightDailyAvgBadge.innerText = `▲ ${rounded}%`;
+                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Up ${rounded}% vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
+            } else if (diffPct < -1) {
+                insightDailyAvgBadge.classList.add('down');
+                insightDailyAvgBadge.innerText = `▼ ${rounded}%`;
+                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Down ${rounded}% vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
+            } else {
+                insightDailyAvgBadge.classList.add('neutral');
+                insightDailyAvgBadge.innerText = '≈ 0%';
+                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Flat vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
+            }
+            if (insightDailyAvgSub) {
+                insightDailyAvgSub.innerText = `vs ${formatCompactCurrency(prevDailyAvg)}/d (${prevMonthName})`;
+            }
+        } else {
+            insightDailyAvgBadge.classList.add('neutral');
+            insightDailyAvgBadge.innerText = '—';
+            if (insightDailyAvgSub) insightDailyAvgSub.innerText = '';
+            if (insightDailyAvgBtn) insightDailyAvgBtn.title = 'Daily average this month';
+        }
     }
     if (insightTopAccVal) {
         insightTopAccVal.innerText = topAcc ? `${topAcc[0]} (${formatCompactCurrency(topAcc[1])})` : '—';

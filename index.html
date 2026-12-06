@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=31">
+    <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
     <!-- Ambient Animated Background -->
@@ -54,7 +54,7 @@
                 <p id="login-error" class="error-msg"></p>
             </div>
             <div style="position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.4); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.5px;">
-                v31 &bull; Interactive Dashboard
+                v32 &bull; Interactive Dashboard
             </div>
         </section>
 
@@ -107,9 +107,13 @@
                     <span class="insight-label">Top Category</span>
                     <span class="insight-value" id="insight-top-cat-val">—</span>
                 </button>
-                <button type="button" class="insight-pill" id="insight-daily-avg" title="Daily average this month">
-                    <span class="insight-label">Daily Avg</span>
+                <button type="button" class="insight-pill" id="insight-daily-avg" title="Daily average vs last month">
+                    <div class="insight-top-row">
+                        <span class="insight-label">Daily Avg</span>
+                        <span id="insight-daily-avg-badge" class="trend-badge insight-delta neutral">—</span>
+                    </div>
                     <span class="insight-value" id="insight-daily-avg-val">₹0</span>
+                    <span class="insight-sub" id="insight-daily-avg-sub"></span>
                 </button>
                 <button type="button" class="insight-pill" id="insight-top-account" title="Tap to filter by top account">
                     <span class="insight-label">Top Account</span>
@@ -370,7 +374,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore-compat.js"></script>
 
-    <script src="app.js?v=31"></script>
+    <script src="app.js?v=32"></script>
 
     <!-- PWA Service Worker Registration -->
     <script>
