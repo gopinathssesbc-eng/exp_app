@@ -32,6 +32,25 @@ let breakdownChartType = 'bar'; // 'bar' | 'doughnut'
 let activeFilter = null; // { type: 'category'|'account'|'day', value: string, monthYM?: string, label?: string }
 let displayedMonthlyTotal = 0;
 let displayedYearlyTotal = 0;
+let lastAddedTimestamp = 0;
+
+const getCreatedAtMs = (exp) => {
+    const ts = exp && exp.createdAt;
+    if (!ts) return 0;
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (typeof ts.seconds === 'number') return ts.seconds * 1000 + Math.floor((ts.nanoseconds || 0) / 1e6);
+    if (typeof ts === 'number') return ts;
+    const parsed = new Date(ts).getTime();
+    return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const sortExpensesByAddedOrder = (list) => {
+    return list.sort((a, b) => {
+        const diff = getCreatedAtMs(a) - getCreatedAtMs(b);
+        if (diff !== 0) return diff;
+        return (new Date(a.Date).getTime() || 0) - (new Date(b.Date).getTime() || 0);
+    });
+};
 
 // DOM Elements
 const loginView = document.getElementById('login-view');
@@ -98,6 +117,7 @@ const breakdownMonthSelector = document.getElementById('breakdown-month-selector
 const trendChartCanvas = document.getElementById('trend-chart');
 
 const viewAllBtn = document.getElementById('view-all-btn');
+const headerViewAllBtn = document.getElementById('header-view-all-btn');
 const allExpensesModal = document.getElementById('all-expenses-modal');
 const closeAllExpensesBtn = document.getElementById('close-all-expenses-btn');
 const allExpensesList = document.getElementById('all-expenses-list');
@@ -309,8 +329,8 @@ const fetchDataInBackground = async (pin) => {
         }
         
         expenses = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        // Sort ascending by Date so that [...expenses].reverse() puts the newest at the top
-        expenses.sort((a, b) => new Date(a.Date) - new Date(b.Date));
+        // Sort ascending by creation time (falling back to Date for legacy rows) so [...expenses].reverse() puts the latest added at the top
+        sortExpensesByAddedOrder(expenses);
         
         const settingsDoc = await db.collection("settings").doc(currentProfile).get();
         appSettings = settingsDoc.exists ? settingsDoc.data() : { paidFrom: [], categories: [] };
@@ -1466,24 +1486,31 @@ const renderFilteredAllExpenses = () => {
     const monthVal = allMonthFilter ? allMonthFilter.value : 'all';
     const catVal = allCategoryFilter ? allCategoryFilter.value : 'all';
 
-    const filtered = [...expenses].reverse().filter(exp => {
-        if (monthVal !== 'all') {
-            const d = new Date(exp.Date);
-            if (isNaN(d.getTime())) return false;
-            const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-            if (ym !== monthVal) return false;
-        }
-        if (catVal !== 'all' && (exp.Category || '') !== catVal) return false;
-        if (query) {
-            const hay = `${exp.Description || ''} ${exp.Category || ''} ${exp['Paid From'] || ''} ${exp.Amount || ''}`.toLowerCase();
-            if (!hay.includes(query)) return false;
-        }
-        return true;
-    });
+    // Order full list strictly by Date of expense (latest expense date first), with creation time as tie-breaker
+    const filtered = [...expenses]
+        .sort((a, b) => {
+            const dateDiff = (new Date(b.Date).getTime() || 0) - (new Date(a.Date).getTime() || 0);
+            if (dateDiff !== 0) return dateDiff;
+            return getCreatedAtMs(b) - getCreatedAtMs(a);
+        })
+        .filter(exp => {
+            if (monthVal !== 'all') {
+                const d = new Date(exp.Date);
+                if (isNaN(d.getTime())) return false;
+                const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                if (ym !== monthVal) return false;
+            }
+            if (catVal !== 'all' && (exp.Category || '') !== catVal) return false;
+            if (query) {
+                const hay = `${exp.Description || ''} ${exp.Category || ''} ${exp['Paid From'] || ''} ${exp.Amount || ''}`.toLowerCase();
+                if (!hay.includes(query)) return false;
+            }
+            return true;
+        });
 
     const total = filtered.reduce((sum, e) => sum + (parseFloat(e.Amount) || 0), 0);
     if (allFilteredSummary) {
-        allFilteredSummary.innerText = `${filtered.length} ${filtered.length === 1 ? 'item' : 'items'} • ${formatCurrency(total)}`;
+        allFilteredSummary.innerHTML = `<span>${filtered.length} ${filtered.length === 1 ? 'item' : 'items'} • ${formatCurrency(total)}</span><span>Sorted by Date &darr;</span>`;
     }
     renderExpenses(filtered, allExpensesList);
 };
@@ -1548,6 +1575,7 @@ closeBreakdownBtn.addEventListener('click', () => {
 });
 
 viewAllBtn.addEventListener('click', openAllExpensesModal);
+if (headerViewAllBtn) headerViewAllBtn.addEventListener('click', openAllExpensesModal);
 
 closeAllExpensesBtn.addEventListener('click', () => {
     allExpensesModal.classList.remove('show');
@@ -1627,15 +1655,18 @@ addExpenseForm.addEventListener('submit', async (e) => {
                 Description: desc,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
             });
+            const addedAtMs = Math.max(Date.now(), lastAddedTimestamp + 1);
+            lastAddedTimestamp = addedAtMs;
             expenses.push({
                 id: docRef.id,
                 'Date': date,
                 'Amount': amount,
                 'Paid From': account,
                 'Category': category,
-                'Description': desc
+                'Description': desc,
+                createdAt: addedAtMs
             });
-            expenses.sort((a, b) => new Date(a.Date) - new Date(b.Date));
+            sortExpensesByAddedOrder(expenses);
         }
         
         updateDashboard();
