@@ -1214,6 +1214,42 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     color: #c7d2fe;
 }
 
+.vault-owner-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+    padding: 0.35rem;
+    margin-bottom: 0.9rem;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.vault-owner-tab {
+    padding: 0.62rem 0.9rem;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.vault-owner-tab:hover {
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.vault-owner-tab.active {
+    background: var(--primary);
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+}
+
 .vault-toolbar-card {
     padding: 0.9rem 1rem;
     margin-bottom: 1rem;
@@ -1245,7 +1281,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .passwords-scroll-container {
-    max-height: calc(100vh - 250px);
+    max-height: calc(100vh - 305px);
     min-height: 220px;
     overflow-y: auto;
     padding-right: 0.25rem;

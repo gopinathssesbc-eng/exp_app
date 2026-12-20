@@ -23,6 +23,8 @@ let vaultPin = "0488";
 let currentProfile = "Gopi";
 let editingRowIndex = null;
 let editingPasswordId = null;
+let activePasswordOwner = "Gopi";
+let editingPasswordOwner = "Gopi";
 let passwordAutoSaveTimer = null;
 let passwordSaveQueue = Promise.resolve();
 let passwordSaveRevision = 0;
@@ -70,6 +72,7 @@ const vaultLogoutBtn = document.getElementById('vault-logout-btn');
 const vaultSyncStatus = document.getElementById('vault-sync-status');
 const vaultCountSubtitle = document.getElementById('vault-count-subtitle');
 const passwordSearchInput = document.getElementById('password-search-input');
+const vaultOwnerTabs = document.querySelectorAll('.vault-owner-tab');
 const addPasswordBtn = document.getElementById('add-password-btn');
 const fabAddPassword = document.getElementById('fab-add-password');
 const passwordsListEl = document.getElementById('passwords-list');
@@ -542,6 +545,13 @@ const handleLogout = () => {
     passwords = [];
     passwordsLoaded = false;
     editingPasswordId = null;
+    activePasswordOwner = "Gopi";
+    editingPasswordOwner = "Gopi";
+    vaultOwnerTabs.forEach((tab) => {
+        const isDefault = tab.getAttribute('data-vault-owner') === activePasswordOwner;
+        tab.classList.toggle('active', isDefault);
+        tab.setAttribute('aria-selected', isDefault ? 'true' : 'false');
+    });
     clearTimeout(passwordAutoSaveTimer);
     activeFilter = null;
     displayedMonthlyTotal = 0;
@@ -2058,6 +2068,7 @@ const decryptPasswordWithPin = async (docData, pin) => {
 const decryptPasswordRecord = async (docData, pinOverride = null) => {
     if (!docData || !docData.ciphertext || !docData.iv || !docData.salt) {
         return {
+            owner: docData?.owner || "Gopi",
             heading: docData?.heading || "Untitled",
             username: docData?.username || "",
             password: docData?.password || "",
@@ -2094,6 +2105,7 @@ const reencryptAllPasswordsForNewPin = async (oldPin, newPin) => {
             const memEntry = passwords.find(p => p.id === doc.id && !p.decryptError);
             if (!memEntry) continue;
             plain = {
+                owner: memEntry.owner || "Gopi",
                 heading: memEntry.heading,
                 username: memEntry.username,
                 password: memEntry.password,
@@ -2133,6 +2145,7 @@ const fetchPasswordsInBackground = async () => {
                     const plain = await decryptPasswordRecord(data);
                     return {
                         id: doc.id,
+                        owner: plain.owner || "Gopi",
                         heading: plain.heading || "",
                         username: plain.username || "",
                         password: plain.password || "",
@@ -2144,6 +2157,7 @@ const fetchPasswordsInBackground = async () => {
                     console.error("Decrypt error for password doc:", doc.id, err);
                     return {
                         id: doc.id,
+                        owner: "Gopi",
                         heading: "Encrypted Entry (Locked)",
                         username: "Unable to decrypt with current PIN",
                         password: "",
@@ -2194,18 +2208,19 @@ const copyTextToClipboard = async (text, label) => {
 const renderPasswordsList = () => {
     if (!passwordsListEl) return;
 
+    const ownerPasswords = passwords.filter(item => (item.owner || "Gopi") === activePasswordOwner);
     const query = (passwordSearchInput ? passwordSearchInput.value : "").trim().toLowerCase();
     const filtered = query
-        ? passwords.filter(item =>
+        ? ownerPasswords.filter(item =>
             (item.heading || "").toLowerCase().includes(query) ||
             (item.username || "").toLowerCase().includes(query) ||
             (item.otherDetails || "").toLowerCase().includes(query)
         )
-        : passwords;
+        : ownerPasswords;
 
     if (vaultCountSubtitle) {
-        const total = passwords.length;
-        vaultCountSubtitle.innerText = `${total} ${total === 1 ? 'saved entry' : 'saved entries'}`;
+        const total = ownerPasswords.length;
+        vaultCountSubtitle.innerText = `${total} ${total === 1 ? 'saved entry' : 'saved entries'} • ${activePasswordOwner}`;
     }
 
     passwordsListEl.innerHTML = "";
@@ -2213,9 +2228,9 @@ const renderPasswordsList = () => {
         const emptyCard = document.createElement('div');
         emptyCard.className = 'glass-card vault-empty-card';
         const p = document.createElement('p');
-        p.textContent = passwords.length === 0
-            ? "No passwords saved yet. Tap + Add to create your first encrypted card."
-            : "No password cards match your search.";
+        p.textContent = ownerPasswords.length === 0
+            ? `No passwords saved for ${activePasswordOwner} yet. Tap + Add to create your first encrypted card.`
+            : `No password cards in ${activePasswordOwner} match your search.`;
         emptyCard.appendChild(p);
         passwordsListEl.appendChild(emptyCard);
         return;
@@ -2404,6 +2419,7 @@ const renderPasswordsList = () => {
 const openPasswordModal = (item = null) => {
     clearTimeout(passwordAutoSaveTimer);
     editingPasswordId = item ? item.id : null;
+    editingPasswordOwner = item ? (item.owner || "Gopi") : activePasswordOwner;
     if (passwordModalTitle) {
         passwordModalTitle.innerText = item ? 'Edit Password' : 'Add Password';
     }
@@ -2438,7 +2454,7 @@ const savePasswordEntryNow = () => {
     setVaultStatus('Saving...');
 
     passwordSaveQueue = passwordSaveQueue.then(async () => {
-        const plainPayload = { heading, username, password, otherDetails };
+        const plainPayload = { owner: editingPasswordOwner, heading, username, password, otherDetails };
         const encrypted = await encryptPasswordPayload(plainPayload);
         const nowMs = Date.now();
 
@@ -2452,6 +2468,7 @@ const savePasswordEntryNow = () => {
             editingPasswordId = docRef.id;
             passwords.unshift({
                 id: docRef.id,
+                owner: editingPasswordOwner,
                 heading,
                 username,
                 password,
@@ -2467,6 +2484,7 @@ const savePasswordEntryNow = () => {
             const idx = passwords.findIndex(p => p.id === editingPasswordId);
             const updatedEntry = {
                 id: editingPasswordId,
+                owner: editingPasswordOwner,
                 heading,
                 username,
                 password,
@@ -2556,6 +2574,20 @@ if (fabAddPassword) {
 if (passwordSearchInput) {
     passwordSearchInput.addEventListener('input', renderPasswordsList);
 }
+
+vaultOwnerTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+        const selectedOwner = tab.getAttribute('data-vault-owner');
+        if (!selectedOwner || selectedOwner === activePasswordOwner) return;
+        activePasswordOwner = selectedOwner;
+        vaultOwnerTabs.forEach((btn) => {
+            const isActive = btn === tab;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        renderPasswordsList();
+    });
+});
 
 const switchSectionView = async (targetView) => {
     if (targetView === 'passwords') {
