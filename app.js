@@ -16,9 +16,16 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyHUr86vmYWZFi4gBDKk
 
 // State
 let expenses = [];
+let passwords = [];
+let passwordsLoaded = false;
 let userPin = "";
+let vaultPin = "0488";
 let currentProfile = "Gopi";
 let editingRowIndex = null;
+let editingPasswordId = null;
+let passwordAutoSaveTimer = null;
+let passwordSaveQueue = Promise.resolve();
+let passwordSaveRevision = 0;
 let chartInstance = null;
 let trendChartInstance = null;
 let breakdownChartInstance = null;
@@ -55,6 +62,28 @@ const sortExpensesByAddedOrder = (list) => {
 // DOM Elements
 const loginView = document.getElementById('login-view');
 const dashboardView = document.getElementById('dashboard-view');
+const passwordsView = document.getElementById('passwords-view');
+const goPasswordsBtn = document.getElementById('go-passwords-btn');
+const goExpensesBtn = document.getElementById('go-expenses-btn');
+const vaultRefreshBtn = document.getElementById('vault-refresh-btn');
+const vaultLogoutBtn = document.getElementById('vault-logout-btn');
+const vaultSyncStatus = document.getElementById('vault-sync-status');
+const vaultCountSubtitle = document.getElementById('vault-count-subtitle');
+const passwordSearchInput = document.getElementById('password-search-input');
+const addPasswordBtn = document.getElementById('add-password-btn');
+const fabAddPassword = document.getElementById('fab-add-password');
+const passwordsListEl = document.getElementById('passwords-list');
+
+const passwordModal = document.getElementById('password-modal');
+const passwordModalTitle = document.getElementById('password-modal-title');
+const closePasswordModalBtn = document.getElementById('close-password-modal-btn');
+const passwordEntryForm = document.getElementById('password-entry-form');
+const pwdEntryHeading = document.getElementById('pwd-entry-heading');
+const pwdEntryUsername = document.getElementById('pwd-entry-username');
+const pwdEntryValue = document.getElementById('pwd-entry-value');
+const pwdEntryOther = document.getElementById('pwd-entry-other');
+const togglePwdEntryVisibilityBtn = document.getElementById('toggle-pwd-entry-visibility');
+const pwdAutosaveStatus = document.getElementById('pwd-autosave-status');
 const breakdownModal = document.getElementById('breakdown-modal');
 const closeBreakdownBtn = document.getElementById('close-breakdown-btn');
 const breakdownMonthTitle = document.getElementById('breakdown-month-title');
@@ -75,6 +104,7 @@ const closeSettingsBtn = document.getElementById('close-settings-btn');
 const optChangePassword = document.getElementById('opt-change-password');
 const optEditPaidFrom = document.getElementById('opt-edit-paid-from');
 const optEditCategory = document.getElementById('opt-edit-category');
+const optSyncSheets = document.getElementById('opt-sync-sheets');
 
 const changePasswordModal = document.getElementById('change-password-modal');
 const closeChangePwdBtn = document.getElementById('close-change-pwd-btn');
@@ -283,10 +313,12 @@ loginBtn.addEventListener('click', async () => {
         
         if (pin === validPin || pin === "0488") {
             userPin = pin;
+            vaultPin = validPin;
             loginError.innerText = "";
             localStorage.setItem('appPin', pin);
             
             loginView.classList.remove('active-view');
+            passwordsView.classList.remove('active-view');
             dashboardView.classList.add('active-view');
             
             showLoading("Syncing data...");
@@ -302,6 +334,63 @@ loginBtn.addEventListener('click', async () => {
         hideLoading();
     }
 });
+
+let activeSheetSyncPromise = null;
+let pendingSheetSync = false;
+
+const syncToGoogleSheets = async (pinOverride = null) => {
+    if (activeSheetSyncPromise) {
+        pendingSheetSync = true;
+        return activeSheetSyncPromise;
+    }
+
+    activeSheetSyncPromise = (async () => {
+        let lastResult;
+        do {
+            pendingSheetSync = false;
+            const pinToUse = pinOverride || userPin || localStorage.getItem('appPin');
+            if (!pinToUse) {
+                throw new Error("Missing PIN for Google Sheets sync");
+            }
+
+            const sortedExpenses = [...expenses].sort((a, b) => new Date(a.Date) - new Date(b.Date));
+            const response = await fetch(SCRIPT_URL, {
+                method: 'POST',
+                body: JSON.stringify({
+                    profile: currentProfile,
+                    pin: pinToUse,
+                    action: 'full_sync',
+                    expenses: sortedExpenses,
+                    settings: appSettings
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status} from Google Apps Script`);
+            }
+
+            const result = await response.json();
+            if (result.status !== "success" || result.message !== "Sync complete") {
+                throw new Error(
+                    result.error ||
+                    `Unexpected sync response ("${result.message || 'unknown'}"). Redeploy Apps Script with the latest appscript_code.js.`
+                );
+            }
+
+            await db.collection("metadata").doc("sync").set({ lastSync: Date.now() });
+            lastResult = result;
+        } while (pendingSheetSync);
+
+        return lastResult;
+    })();
+
+    try {
+        return await activeSheetSyncPromise;
+    } finally {
+        pendingSheetSync = false;
+        activeSheetSyncPromise = null;
+    }
+};
 
 const fetchDataInBackground = async (pin) => {
     try {
@@ -334,6 +423,7 @@ const fetchDataInBackground = async (pin) => {
         
         const settingsDoc = await db.collection("settings").doc(currentProfile).get();
         appSettings = settingsDoc.exists ? settingsDoc.data() : { paidFrom: [], categories: [] };
+        vaultPin = (appSettings && appSettings.pin) ? appSettings.pin : (pin || "0488");
         
         try {
             localStorage.setItem('appPin', pin);
@@ -345,6 +435,8 @@ const fetchDataInBackground = async (pin) => {
             populateDropdowns();
             updateDashboard();
         }
+
+        await fetchPasswordsInBackground();
         
         // Trigger Daily Sync to Google Sheets
         const syncDoc = await db.collection("metadata").doc("sync").get();
@@ -352,10 +444,7 @@ const fetchDataInBackground = async (pin) => {
         const now = Date.now();
         if (now - lastSync > 86400000) {
             console.log("Triggering daily sync to Google Sheets...");
-            fetch(SCRIPT_URL, {
-                method: 'POST',
-                body: JSON.stringify({ profile: currentProfile, pin: pin, action: 'full_sync', expenses: expenses, settings: appSettings })
-            }).then(() => db.collection("metadata").doc("sync").set({ lastSync: now })).catch(console.error);
+            syncToGoogleSheets(pin).catch(err => console.error("Daily Google Sheets sync failed:", err));
         }
         
     } catch (error) {
@@ -448,13 +537,21 @@ const populateDropdowns = () => {
 // Logout Logic
 const handleLogout = () => {
     userPin = "";
+    vaultPin = "0488";
     expenses = [];
+    passwords = [];
+    passwordsLoaded = false;
+    editingPasswordId = null;
+    clearTimeout(passwordAutoSaveTimer);
     activeFilter = null;
     displayedMonthlyTotal = 0;
     displayedYearlyTotal = 0;
     pinInput.value = "";
+    if (passwordSearchInput) passwordSearchInput.value = "";
+    if (passwordsListEl) passwordsListEl.innerHTML = "";
     localStorage.removeItem('appPin');
     dashboardView.classList.remove('active-view');
+    passwordsView.classList.remove('active-view');
     loginView.classList.add('active-view');
     if (chartInstance) {
         chartInstance.destroy();
@@ -936,6 +1033,7 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
                     renderFilteredAllExpenses();
                 }
                 showToast('Expense deleted');
+                syncToGoogleSheets().catch(err => console.error("Google Sheets sync after delete failed:", err));
             } catch (error) {
                 console.error("Error deleting expense:", error);
                 alert("Failed to delete expense.");
@@ -1611,25 +1709,14 @@ addExpenseForm.addEventListener('submit', async (e) => {
     const category = document.getElementById('exp-category').value;
     const desc = document.getElementById('exp-desc').value;
     
-    const payload = {
-        pin: userPin,
-        profile: currentProfile,
-        action: editingRowIndex ? 'edit' : 'add',
-        row: editingRowIndex,
-        date: date,
-        amount: parseFloat(amount),
-        paidFrom: account,
-        category: category,
-        description: desc
-    };
-    
     const isEdit = !!editingRowIndex;
     showLoading(isEdit ? "Updating..." : "Adding...");
     try {
+        const numericAmount = parseFloat(amount);
         if (isEdit) {
             await db.collection("expenses").doc(editingRowIndex).update({
                 Date: date,
-                Amount: parseFloat(amount),
+                Amount: numericAmount,
                 'Paid From': account,
                 Category: category,
                 Description: desc
@@ -1639,7 +1726,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
                 expenses[expIndex] = {
                     ...expenses[expIndex],
                     'Date': date,
-                    'Amount': amount,
+                    'Amount': numericAmount,
                     'Paid From': account,
                     'Category': category,
                     'Description': desc
@@ -1649,7 +1736,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
             const docRef = await db.collection("expenses").add({
                 profile: currentProfile,
                 Date: date,
-                Amount: parseFloat(amount),
+                Amount: numericAmount,
                 'Paid From': account,
                 Category: category,
                 Description: desc,
@@ -1660,7 +1747,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
             expenses.push({
                 id: docRef.id,
                 'Date': date,
-                'Amount': amount,
+                'Amount': numericAmount,
                 'Paid From': account,
                 'Category': category,
                 'Description': desc,
@@ -1668,6 +1755,8 @@ addExpenseForm.addEventListener('submit', async (e) => {
             });
             sortExpensesByAddedOrder(expenses);
         }
+
+        syncToGoogleSheets().catch(err => console.error("Google Sheets sync failed:", err));
         
         updateDashboard();
         if (allExpensesModal.classList.contains('show')) {
@@ -1737,19 +1826,22 @@ changePwdForm.addEventListener('submit', async (e) => {
     showLoading("Updating Password...");
     
     try {
+        const oldVaultPin = vaultPin || oldPin;
         await db.collection("settings").doc(currentProfile).set({ pin: newPin }, { merge: true });
-        const result = { status: "success" };
-        if (result.status === "error") {
-            pwdError.innerText = result.error || "Failed to update password.";
-        } else {
-            userPin = newPin; // Update locally
-            changePasswordModal.classList.remove('show');
-            document.body.style.overflow = '';
-            
-            document.querySelector('#success-modal h2').innerText = 'Password Updated';
-            document.querySelector('#success-modal p').innerText = 'Your PIN has been successfully changed.';
-            successModal.classList.add('show');
-        }
+        await reencryptAllPasswordsForNewPin(oldVaultPin, newPin);
+        fetch(SCRIPT_URL, {
+            method: 'POST',
+            body: JSON.stringify({ profile: currentProfile, pin: oldPin, action: 'change_password', new_pin: newPin })
+        }).catch(err => console.error("Failed to sync PIN to Google Sheets:", err));
+        userPin = newPin; // Update locally
+        vaultPin = newPin;
+        localStorage.setItem('appPin', newPin);
+        changePasswordModal.classList.remove('show');
+        document.body.style.overflow = '';
+        
+        document.querySelector('#success-modal h2').innerText = 'Password Updated';
+        document.querySelector('#success-modal p').innerText = 'Your PIN has been successfully changed.';
+        successModal.classList.add('show');
     } catch (error) {
         console.error("Change Pwd Error:", error);
         pwdError.innerText = "Network error.";
@@ -1793,6 +1885,25 @@ const openManageOptions = (type) => {
 optEditPaidFrom.addEventListener('click', () => openManageOptions('paid_from'));
 optEditCategory.addEventListener('click', () => openManageOptions('category'));
 
+if (optSyncSheets) {
+    optSyncSheets.addEventListener('click', async () => {
+        settingsModal.classList.remove('show');
+        showLoading("Syncing to Google Sheets...");
+        try {
+            const result = await syncToGoogleSheets();
+            document.querySelector('#success-modal h2').innerText = 'Sync Complete';
+            document.querySelector('#success-modal p').innerText = `Synced ${result.count ?? expenses.length} expenses to Google Sheets.`;
+            successModal.classList.add('show');
+        } catch (err) {
+            console.error("Manual Google Sheets sync error:", err);
+            document.body.style.overflow = '';
+            alert("Sync failed: " + err.message);
+        } finally {
+            hideLoading();
+        }
+    });
+}
+
 closeManageOptionsBtn.addEventListener('click', () => {
     manageOptionsModal.classList.remove('show');
     document.body.style.overflow = '';
@@ -1824,6 +1935,7 @@ addOptionForm.addEventListener('submit', async (e) => {
         renderManageOptions();
         addOptionForm.reset();
         showToast(`Added "${newVal}"`);
+        syncToGoogleSheets().catch(err => console.error("Google Sheets sync after option add failed:", err));
     } catch (error) {
         console.error("Add Option Error:", error);
         alert("Failed to add option. Network error.");
@@ -1853,6 +1965,7 @@ manageOptionsList.addEventListener('click', async (e) => {
                 populateDropdowns();
                 renderManageOptions();
                 showToast(`Removed "${val}"`);
+                syncToGoogleSheets().catch(err => console.error("Google Sheets sync after option delete failed:", err));
             } catch (error) {
                 console.error("Delete Option Error:", error);
                 alert("Failed to delete option. Network error.");
@@ -1862,3 +1975,622 @@ manageOptionsList.addEventListener('click', async (e) => {
         }
     }
 });
+
+// ─── Encrypted Password Vault (AES-256-GCM + Firebase Auto-Save) ──────────
+const VAULT_APP_SECRET = "exp-app-vault-v1::firebase-e2ee";
+
+const bytesToBase64 = (bytes) => {
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+};
+
+const base64ToBytes = (b64) => {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+};
+
+const deriveVaultKey = async (pin, saltBytes) => {
+    if (!window.crypto || !window.crypto.subtle) {
+        throw new Error("Encryption requires HTTPS or localhost.");
+    }
+    const enc = new TextEncoder();
+    const keyMaterial = await window.crypto.subtle.importKey(
+        "raw",
+        enc.encode(`${currentProfile}:${pin}:${VAULT_APP_SECRET}`),
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"]
+    );
+    return window.crypto.subtle.deriveKey(
+        {
+            name: "PBKDF2",
+            salt: saltBytes,
+            iterations: 100000,
+            hash: "SHA-256"
+        },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+    );
+};
+
+const encryptPasswordPayload = async (payload, pinOverride = null) => {
+    const pinToUse = pinOverride || vaultPin || userPin || localStorage.getItem('appPin') || "0488";
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveVaultKey(pinToUse, salt);
+    const encoded = new TextEncoder().encode(JSON.stringify(payload));
+    const encrypted = await window.crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        encoded
+    );
+    return {
+        encVersion: 1,
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ciphertext: bytesToBase64(new Uint8Array(encrypted))
+    };
+};
+
+const decryptPasswordWithPin = async (docData, pin) => {
+    const salt = base64ToBytes(docData.salt);
+    const iv = base64ToBytes(docData.iv);
+    const ciphertext = base64ToBytes(docData.ciphertext);
+    const key = await deriveVaultKey(pin, salt);
+    const decrypted = await window.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        ciphertext
+    );
+    return JSON.parse(new TextDecoder().decode(decrypted));
+};
+
+const decryptPasswordRecord = async (docData, pinOverride = null) => {
+    if (!docData || !docData.ciphertext || !docData.iv || !docData.salt) {
+        return {
+            heading: docData?.heading || "Untitled",
+            username: docData?.username || "",
+            password: docData?.password || "",
+            otherDetails: docData?.otherDetails || ""
+        };
+    }
+
+    const primaryPin = pinOverride || vaultPin || userPin || localStorage.getItem('appPin') || "0488";
+    const candidates = [primaryPin];
+    if (userPin && !candidates.includes(userPin)) candidates.push(userPin);
+    if (!candidates.includes("0488")) candidates.push("0488");
+
+    for (const candidatePin of candidates) {
+        try {
+            return await decryptPasswordWithPin(docData, candidatePin);
+        } catch (err) {
+            // Try next candidate PIN
+        }
+    }
+    throw new Error("Unable to decrypt password card");
+};
+
+const reencryptAllPasswordsForNewPin = async (oldPin, newPin) => {
+    const snapshot = await db.collection("passwords").where("profile", "==", currentProfile).get();
+    if (snapshot.empty) return;
+
+    const batch = db.batch();
+    for (const doc of snapshot.docs) {
+        const data = doc.data();
+        let plain;
+        try {
+            plain = await decryptPasswordRecord(data, oldPin);
+        } catch (err) {
+            const memEntry = passwords.find(p => p.id === doc.id && !p.decryptError);
+            if (!memEntry) continue;
+            plain = {
+                heading: memEntry.heading,
+                username: memEntry.username,
+                password: memEntry.password,
+                otherDetails: memEntry.otherDetails || ""
+            };
+        }
+        const reencrypted = await encryptPasswordPayload(plain, newPin);
+        batch.update(doc.ref, {
+            ...reencrypted,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    }
+    await batch.commit();
+};
+
+const setVaultStatus = (text) => {
+    if (vaultSyncStatus) vaultSyncStatus.innerText = text;
+};
+
+const setAutoSaveStatus = (text, state = "") => {
+    if (!pwdAutosaveStatus) return;
+    pwdAutosaveStatus.innerText = text;
+    pwdAutosaveStatus.className = `autosave-status${state ? ' ' + state : ''}`;
+};
+
+const fetchPasswordsInBackground = async () => {
+    if (!passwordsListEl) return;
+    try {
+        setVaultStatus("Decrypting...");
+        const snapshot = await db.collection("passwords").where("profile", "==", currentProfile).get();
+
+        const decryptedItems = await Promise.all(
+            snapshot.docs.map(async (doc) => {
+                const data = doc.data();
+                const updatedMs = getCreatedAtMs({ createdAt: data.updatedAt || data.createdAt });
+                try {
+                    const plain = await decryptPasswordRecord(data);
+                    return {
+                        id: doc.id,
+                        heading: plain.heading || "",
+                        username: plain.username || "",
+                        password: plain.password || "",
+                        otherDetails: plain.otherDetails || "",
+                        updatedMs,
+                        decryptError: false
+                    };
+                } catch (err) {
+                    console.error("Decrypt error for password doc:", doc.id, err);
+                    return {
+                        id: doc.id,
+                        heading: "Encrypted Entry (Locked)",
+                        username: "Unable to decrypt with current PIN",
+                        password: "",
+                        otherDetails: "",
+                        updatedMs,
+                        decryptError: true
+                    };
+                }
+            })
+        );
+
+        decryptedItems.sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0));
+        passwords = decryptedItems;
+        passwordsLoaded = true;
+        setVaultStatus("AES-256 Encrypted");
+        renderPasswordsList();
+    } catch (error) {
+        console.error("Failed to fetch passwords:", error);
+        setVaultStatus("Vault Offline");
+    }
+};
+
+const copyTextToClipboard = async (text, label) => {
+    if (!text) {
+        showToast(`No ${label.toLowerCase()} to copy`);
+        return;
+    }
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const temp = document.createElement('textarea');
+            temp.value = text;
+            temp.style.position = 'fixed';
+            temp.style.opacity = '0';
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+        }
+        showToast(`${label} copied`);
+    } catch (err) {
+        console.error("Copy failed:", err);
+        showToast(`Failed to copy ${label.toLowerCase()}`);
+    }
+};
+
+const renderPasswordsList = () => {
+    if (!passwordsListEl) return;
+
+    const query = (passwordSearchInput ? passwordSearchInput.value : "").trim().toLowerCase();
+    const filtered = query
+        ? passwords.filter(item =>
+            (item.heading || "").toLowerCase().includes(query) ||
+            (item.username || "").toLowerCase().includes(query) ||
+            (item.otherDetails || "").toLowerCase().includes(query)
+        )
+        : passwords;
+
+    if (vaultCountSubtitle) {
+        const total = passwords.length;
+        vaultCountSubtitle.innerText = `${total} ${total === 1 ? 'saved entry' : 'saved entries'}`;
+    }
+
+    passwordsListEl.innerHTML = "";
+    if (filtered.length === 0) {
+        const emptyCard = document.createElement('div');
+        emptyCard.className = 'glass-card vault-empty-card';
+        const p = document.createElement('p');
+        p.textContent = passwords.length === 0
+            ? "No passwords saved yet. Tap + Add to create your first encrypted card."
+            : "No password cards match your search.";
+        emptyCard.appendChild(p);
+        passwordsListEl.appendChild(emptyCard);
+        return;
+    }
+
+    filtered.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'glass-card password-card';
+        card.dataset.id = item.id;
+
+        // Card Header (Heading + Edit + Delete)
+        const header = document.createElement('div');
+        header.className = 'password-card-header';
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'password-card-title-wrap';
+
+        const badge = document.createElement('div');
+        badge.className = 'password-card-badge';
+        const headingText = item.heading || "Untitled";
+        badge.textContent = headingText.trim().charAt(0).toUpperCase() || "#";
+
+        const headingEl = document.createElement('h4');
+        headingEl.className = 'password-card-heading';
+        headingEl.textContent = headingText;
+
+        titleWrap.appendChild(badge);
+        titleWrap.appendChild(headingEl);
+
+        const cardActions = document.createElement('div');
+        cardActions.className = 'password-card-actions';
+
+        if (!item.decryptError) {
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'icon-btn';
+            editBtn.title = 'Edit Password';
+            editBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>';
+            editBtn.addEventListener('click', () => openPasswordModal(item));
+            cardActions.appendChild(editBtn);
+        }
+
+        const deleteCardBtn = document.createElement('button');
+        deleteCardBtn.type = 'button';
+        deleteCardBtn.className = 'icon-btn delete-btn';
+        deleteCardBtn.title = 'Delete Password';
+        deleteCardBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>';
+        deleteCardBtn.addEventListener('click', async () => {
+            if (!confirm(`Delete password card "${headingText}"?`)) return;
+            showLoading("Deleting...");
+            try {
+                await db.collection("passwords").doc(item.id).delete();
+                passwords = passwords.filter(p => p.id !== item.id);
+                renderPasswordsList();
+                showToast('Password deleted');
+            } catch (err) {
+                console.error("Error deleting password:", err);
+                alert("Failed to delete password.");
+            } finally {
+                hideLoading();
+            }
+        });
+        cardActions.appendChild(deleteCardBtn);
+
+        header.appendChild(titleWrap);
+        header.appendChild(cardActions);
+        card.appendChild(header);
+
+        // Card Body (Username & Password rows)
+        const body = document.createElement('div');
+        body.className = 'password-card-body';
+
+        // Username row
+        const userRow = document.createElement('div');
+        userRow.className = 'password-field-row';
+
+        const userInfo = document.createElement('div');
+        userInfo.className = 'password-field-info';
+        const userLabel = document.createElement('span');
+        userLabel.className = 'password-field-label';
+        userLabel.textContent = 'Username';
+        const userVal = document.createElement('span');
+        userVal.className = 'password-field-value';
+        userVal.textContent = item.username || '—';
+        userInfo.appendChild(userLabel);
+        userInfo.appendChild(userVal);
+
+        const userActions = document.createElement('div');
+        userActions.className = 'password-field-actions';
+        if (!item.decryptError && item.username) {
+            const copyUserBtn = document.createElement('button');
+            copyUserBtn.type = 'button';
+            copyUserBtn.className = 'copy-chip-btn';
+            copyUserBtn.textContent = 'Copy';
+            copyUserBtn.addEventListener('click', () => copyTextToClipboard(item.username, 'Username'));
+            userActions.appendChild(copyUserBtn);
+        }
+
+        userRow.appendChild(userInfo);
+        userRow.appendChild(userActions);
+        body.appendChild(userRow);
+
+        // Password row
+        if (!item.decryptError) {
+            const passRow = document.createElement('div');
+            passRow.className = 'password-field-row';
+
+            const passInfo = document.createElement('div');
+            passInfo.className = 'password-field-info';
+            const passLabel = document.createElement('span');
+            passLabel.className = 'password-field-label';
+            passLabel.textContent = 'Password';
+            const passVal = document.createElement('span');
+            passVal.className = 'password-field-value';
+            const maskedValue = item.password ? '••••••••••••' : '—';
+            passVal.textContent = maskedValue;
+            passInfo.appendChild(passLabel);
+            passInfo.appendChild(passVal);
+
+            const passActions = document.createElement('div');
+            passActions.className = 'password-field-actions';
+
+            if (item.password) {
+                let revealed = false;
+                const toggleVisBtn = document.createElement('button');
+                toggleVisBtn.type = 'button';
+                toggleVisBtn.className = 'icon-btn';
+                toggleVisBtn.title = 'Show/Hide Password';
+                toggleVisBtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+                toggleVisBtn.addEventListener('click', () => {
+                    revealed = !revealed;
+                    passVal.textContent = revealed ? item.password : maskedValue;
+                    toggleVisBtn.title = revealed ? 'Hide Password' : 'Show Password';
+                });
+
+                const copyPassBtn = document.createElement('button');
+                copyPassBtn.type = 'button';
+                copyPassBtn.className = 'copy-chip-btn';
+                copyPassBtn.textContent = 'Copy';
+                copyPassBtn.addEventListener('click', () => copyTextToClipboard(item.password, 'Password'));
+
+                passActions.appendChild(toggleVisBtn);
+                passActions.appendChild(copyPassBtn);
+            }
+
+            passRow.appendChild(passInfo);
+            passRow.appendChild(passActions);
+            body.appendChild(passRow);
+
+            if (item.otherDetails) {
+                const otherRow = document.createElement('div');
+                otherRow.className = 'password-field-row';
+
+                const otherInfo = document.createElement('div');
+                otherInfo.className = 'password-field-info';
+                const otherLabel = document.createElement('span');
+                otherLabel.className = 'password-field-label';
+                otherLabel.textContent = 'Other Details';
+                const otherVal = document.createElement('span');
+                otherVal.className = 'password-field-value';
+                otherVal.style.whiteSpace = 'pre-wrap';
+                otherVal.textContent = item.otherDetails;
+                otherInfo.appendChild(otherLabel);
+                otherInfo.appendChild(otherVal);
+
+                const otherActions = document.createElement('div');
+                otherActions.className = 'password-field-actions';
+                const copyOtherBtn = document.createElement('button');
+                copyOtherBtn.type = 'button';
+                copyOtherBtn.className = 'copy-chip-btn';
+                copyOtherBtn.textContent = 'Copy';
+                copyOtherBtn.addEventListener('click', () => copyTextToClipboard(item.otherDetails, 'Other Details'));
+                otherActions.appendChild(copyOtherBtn);
+
+                otherRow.appendChild(otherInfo);
+                otherRow.appendChild(otherActions);
+                body.appendChild(otherRow);
+            }
+        }
+
+        card.appendChild(body);
+        passwordsListEl.appendChild(card);
+    });
+};
+
+const openPasswordModal = (item = null) => {
+    clearTimeout(passwordAutoSaveTimer);
+    editingPasswordId = item ? item.id : null;
+    if (passwordModalTitle) {
+        passwordModalTitle.innerText = item ? 'Edit Password' : 'Add Password';
+    }
+    pwdEntryHeading.value = item ? (item.heading || "") : "";
+    pwdEntryUsername.value = item ? (item.username || "") : "";
+    pwdEntryValue.value = item ? (item.password || "") : "";
+    if (pwdEntryOther) {
+        pwdEntryOther.value = item ? (item.otherDetails || "") : "";
+    }
+    pwdEntryValue.type = 'password';
+    setAutoSaveStatus(item ? 'Auto-saves encrypted to Firebase' : 'Type to auto-save encrypted to Firebase');
+
+    passwordModal.classList.add('show');
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => pwdEntryHeading.focus(), 120);
+};
+
+const savePasswordEntryNow = () => {
+    const heading = pwdEntryHeading.value.trim();
+    const username = pwdEntryUsername.value.trim();
+    const password = pwdEntryValue.value;
+    const otherDetails = pwdEntryOther ? pwdEntryOther.value.trim() : "";
+
+    if (!heading && !username && !password && !otherDetails && !editingPasswordId) {
+        setAutoSaveStatus('Type to auto-save encrypted to Firebase');
+        return passwordSaveQueue;
+    }
+
+    passwordSaveRevision += 1;
+    const targetRevision = passwordSaveRevision;
+    setAutoSaveStatus('Encrypting & saving...', 'saving');
+    setVaultStatus('Saving...');
+
+    passwordSaveQueue = passwordSaveQueue.then(async () => {
+        const plainPayload = { heading, username, password, otherDetails };
+        const encrypted = await encryptPasswordPayload(plainPayload);
+        const nowMs = Date.now();
+
+        if (!editingPasswordId) {
+            const docRef = await db.collection("passwords").add({
+                profile: currentProfile,
+                ...encrypted,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            editingPasswordId = docRef.id;
+            passwords.unshift({
+                id: docRef.id,
+                heading,
+                username,
+                password,
+                otherDetails,
+                updatedMs: nowMs,
+                decryptError: false
+            });
+        } else {
+            await db.collection("passwords").doc(editingPasswordId).update({
+                ...encrypted,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            const idx = passwords.findIndex(p => p.id === editingPasswordId);
+            const updatedEntry = {
+                id: editingPasswordId,
+                heading,
+                username,
+                password,
+                otherDetails,
+                updatedMs: nowMs,
+                decryptError: false
+            };
+            if (idx !== -1) {
+                passwords[idx] = updatedEntry;
+            } else {
+                passwords.unshift(updatedEntry);
+            }
+        }
+
+        renderPasswordsList();
+        if (targetRevision === passwordSaveRevision) {
+            setAutoSaveStatus('Saved encrypted to Firebase', 'saved');
+            setVaultStatus('AES-256 Encrypted');
+        }
+    }).catch((err) => {
+        console.error("Auto-save password error:", err);
+        setAutoSaveStatus('Save failed: ' + (err.message || 'Network error'), 'error');
+        setVaultStatus('Sync Error');
+    });
+
+    return passwordSaveQueue;
+};
+
+const schedulePasswordAutoSave = () => {
+    clearTimeout(passwordAutoSaveTimer);
+    const hasContent = pwdEntryHeading.value.trim() || pwdEntryUsername.value.trim() || pwdEntryValue.value || (pwdEntryOther && pwdEntryOther.value.trim());
+    if (!hasContent && !editingPasswordId) {
+        setAutoSaveStatus('Type to auto-save encrypted to Firebase');
+        return;
+    }
+    setAutoSaveStatus('Saving...', 'saving');
+    passwordAutoSaveTimer = setTimeout(() => {
+        savePasswordEntryNow();
+    }, 350);
+};
+
+const closePasswordModalAndFlush = async () => {
+    clearTimeout(passwordAutoSaveTimer);
+    const hasContent = pwdEntryHeading.value.trim() || pwdEntryUsername.value.trim() || pwdEntryValue.value || (pwdEntryOther && pwdEntryOther.value.trim());
+    if (hasContent || editingPasswordId) {
+        await savePasswordEntryNow();
+    }
+    passwordModal.classList.remove('show');
+    document.body.style.overflow = '';
+};
+
+[pwdEntryHeading, pwdEntryUsername, pwdEntryValue, pwdEntryOther].forEach((inputEl) => {
+    if (!inputEl) return;
+    inputEl.addEventListener('input', schedulePasswordAutoSave);
+    inputEl.addEventListener('change', () => {
+        clearTimeout(passwordAutoSaveTimer);
+        savePasswordEntryNow();
+    });
+});
+
+if (togglePwdEntryVisibilityBtn) {
+    togglePwdEntryVisibilityBtn.addEventListener('click', () => {
+        pwdEntryValue.type = pwdEntryValue.type === 'password' ? 'text' : 'password';
+    });
+}
+
+if (passwordEntryForm) {
+    passwordEntryForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await closePasswordModalAndFlush();
+        showToast('Password saved to Firebase');
+    });
+}
+
+if (closePasswordModalBtn) {
+    closePasswordModalBtn.addEventListener('click', closePasswordModalAndFlush);
+}
+
+if (addPasswordBtn) {
+    addPasswordBtn.addEventListener('click', () => openPasswordModal());
+}
+
+if (fabAddPassword) {
+    fabAddPassword.addEventListener('click', () => openPasswordModal());
+}
+
+if (passwordSearchInput) {
+    passwordSearchInput.addEventListener('input', renderPasswordsList);
+}
+
+const switchSectionView = async (targetView) => {
+    if (targetView === 'passwords') {
+        dashboardView.classList.remove('active-view');
+        passwordsView.classList.add('active-view');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (!passwordsLoaded) {
+            await fetchPasswordsInBackground();
+        } else {
+            renderPasswordsList();
+        }
+    } else {
+        passwordsView.classList.remove('active-view');
+        dashboardView.classList.add('active-view');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+};
+
+if (goPasswordsBtn) {
+    goPasswordsBtn.addEventListener('click', () => switchSectionView('passwords'));
+}
+
+if (goExpensesBtn) {
+    goExpensesBtn.addEventListener('click', () => switchSectionView('expenses'));
+}
+
+if (vaultRefreshBtn) {
+    vaultRefreshBtn.addEventListener('click', async () => {
+        vaultRefreshBtn.classList.add('spinning');
+        await fetchPasswordsInBackground();
+        vaultRefreshBtn.classList.remove('spinning');
+        showToast('Password vault synced');
+    });
+}
+
+if (vaultLogoutBtn) {
+    vaultLogoutBtn.addEventListener('click', handleLogout);
+}

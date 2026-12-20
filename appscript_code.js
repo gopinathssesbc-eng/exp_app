@@ -126,6 +126,19 @@ function doGet(e) {
   }
 }
 
+function normalizeDateForSheet(rawDate, timeZone) {
+  if (!rawDate) return "";
+  const str = String(rawDate).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str;
+  }
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, timeZone, "yyyy-MM-dd");
+  }
+  return str;
+}
+
 function doPost(e) {
   try {
     let requestData;
@@ -187,33 +200,40 @@ function doPost(e) {
     if (action === 'full_sync') {
       const expenses = requestData.expenses || [];
       const settings = requestData.settings || { paidFrom: [], categories: [] };
+      const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
       
-      sheet.clear();
-      sheet.appendRow(['Date', 'Amount', 'Paid From', 'Category', 'Description']);
+      sheet.clearContents();
+      sheet.getRange(1, 1, 1, 5).setValues([['Date', 'Amount', 'Paid From', 'Category', 'Description']]);
       sheet.getRange(1, 1, 1, 5).setFontWeight("bold");
       
       const rows = expenses.map(exp => [
-        exp.Date, exp.Amount, exp['Paid From'], exp.Category, exp.Description
+        normalizeDateForSheet(exp.Date, tz),
+        Number(exp.Amount) || 0,
+        exp['Paid From'] || '',
+        exp.Category || '',
+        exp.Description || ''
       ]);
       if (rows.length > 0) {
         sheet.getRange(2, 1, rows.length, 5).setValues(rows);
       }
       
-      // Update settings
-      const adminSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(auth.profile.adminSheet);
-      const pfRange = adminSheet.getRange(3, 1, Math.max(1, adminSheet.getMaxRows() - 2), 1);
-      pfRange.clearContent();
-      if (settings.paidFrom.length > 0) {
-        adminSheet.getRange(3, 1, settings.paidFrom.length, 1).setValues(settings.paidFrom.map(v => [v]));
-      }
-      const catRange = adminSheet.getRange(3, 2, Math.max(1, adminSheet.getMaxRows() - 2), 1);
-      catRange.clearContent();
-      if (settings.categories.length > 0) {
-        adminSheet.getRange(3, 2, settings.categories.length, 1).setValues(settings.categories.map(v => [v]));
+      // Update settings only when non-empty lists are provided
+      const adminSheet = ss.getSheetByName(auth.profile.adminSheet);
+      if (adminSheet) {
+        if (Array.isArray(settings.paidFrom) && settings.paidFrom.length > 0) {
+          const pfRange = adminSheet.getRange(3, 1, Math.max(1, adminSheet.getMaxRows() - 2), 1);
+          pfRange.clearContent();
+          adminSheet.getRange(3, 1, settings.paidFrom.length, 1).setValues(settings.paidFrom.map(v => [v]));
+        }
+        if (Array.isArray(settings.categories) && settings.categories.length > 0) {
+          const catRange = adminSheet.getRange(3, 2, Math.max(1, adminSheet.getMaxRows() - 2), 1);
+          catRange.clearContent();
+          adminSheet.getRange(3, 2, settings.categories.length, 1).setValues(settings.categories.map(v => [v]));
+        }
       }
       CacheService.getScriptCache().remove(auth.profile.adminSheet);
       
-      return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Sync complete" }))
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Sync complete", count: rows.length }))
         .setMimeType(ContentService.MimeType.JSON);
     } else if (action === 'edit' && row) {
       if (row > sheet.getMaxRows() || row < 2) {
@@ -270,9 +290,12 @@ function doPost(e) {
         return ContentService.createTextOutput(JSON.stringify({ status: "error", error: "Could not locate expense. " + debugStr }))
           .setMimeType(ContentService.MimeType.JSON);
       }
-    } else {
+    } else if (action === 'add' || !action) {
       sheet.appendRow([date, amount, paidFrom, category, description]);
       return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Expense added successfully" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    } else {
+      return ContentService.createTextOutput(JSON.stringify({ status: "error", error: "Unknown action: " + action }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
