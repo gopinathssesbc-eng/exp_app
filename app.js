@@ -74,7 +74,6 @@ const vaultCountSubtitle = document.getElementById('vault-count-subtitle');
 const passwordSearchInput = document.getElementById('password-search-input');
 const vaultOwnerTabs = document.querySelectorAll('.vault-owner-tab');
 const addPasswordBtn = document.getElementById('add-password-btn');
-const fabAddPassword = document.getElementById('fab-add-password');
 const passwordsListEl = document.getElementById('passwords-list');
 
 const passwordModal = document.getElementById('password-modal');
@@ -2220,7 +2219,7 @@ const renderPasswordsList = () => {
 
     if (vaultCountSubtitle) {
         const total = ownerPasswords.length;
-        vaultCountSubtitle.innerText = `${total} ${total === 1 ? 'saved entry' : 'saved entries'} • ${activePasswordOwner}`;
+        vaultCountSubtitle.innerText = `${total}`;
     }
 
     passwordsListEl.innerHTML = "";
@@ -2565,10 +2564,6 @@ if (closePasswordModalBtn) {
 
 if (addPasswordBtn) {
     addPasswordBtn.addEventListener('click', () => openPasswordModal());
-}
-
-if (fabAddPassword) {
-    fabAddPassword.addEventListener('click', () => openPasswordModal());
 }
 
 if (passwordSearchInput) {
