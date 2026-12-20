@@ -2124,6 +2124,141 @@ const setVaultStatus = (text) => {
     if (vaultSyncStatus) vaultSyncStatus.innerText = text;
 };
 
+const sortPasswordsList = (list) => {
+    return list.sort((a, b) => {
+        const aHas = typeof a.sortOrder === 'number';
+        const bHas = typeof b.sortOrder === 'number';
+        if (aHas && bHas && a.sortOrder !== b.sortOrder) {
+            return a.sortOrder - b.sortOrder;
+        }
+        if (aHas && !bHas) return -1;
+        if (!aHas && bHas) return 1;
+        return (b.updatedMs || 0) - (a.updatedMs || 0);
+    });
+};
+
+const persistPasswordOrder = async (orderedIds) => {
+    if (!orderedIds || orderedIds.length === 0) return;
+    orderedIds.forEach((id, idx) => {
+        const item = passwords.find(p => p.id === id);
+        if (item) item.sortOrder = idx;
+    });
+    sortPasswordsList(passwords);
+
+    try {
+        setVaultStatus('Saving order...');
+        const batch = db.batch();
+        orderedIds.forEach((id, idx) => {
+            batch.update(db.collection("passwords").doc(id), { sortOrder: idx });
+        });
+        await batch.commit();
+        setVaultStatus('AES-256 Encrypted');
+        showToast('Card order saved');
+    } catch (err) {
+        console.error("Failed to save password order:", err);
+        setVaultStatus('Sync Error');
+        showToast('Failed to save card order');
+    }
+};
+
+const attachPasswordDragHandler = (handle, card) => {
+    handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const scrollContainer = document.getElementById('passwords-scroll-container');
+        const getOrder = () => [...passwordsListEl.querySelectorAll('.password-card')].map(el => el.dataset.id);
+        const initialOrder = getOrder();
+        const rect = card.getBoundingClientRect();
+        const startY = e.clientY;
+
+        const floatingCard = card.cloneNode(true);
+        floatingCard.classList.add('password-card-dragging');
+        floatingCard.style.top = `${rect.top}px`;
+        floatingCard.style.left = `${rect.left}px`;
+        floatingCard.style.width = `${rect.width}px`;
+        document.body.appendChild(floatingCard);
+
+        card.classList.add('password-card-placeholder');
+        try {
+            handle.setPointerCapture(e.pointerId);
+        } catch (err) {}
+
+        let active = true;
+        let lastClientY = e.clientY;
+        let autoScrollFrame = null;
+
+        const repositionPlaceholder = (clientY) => {
+            const siblings = [...passwordsListEl.querySelectorAll('.password-card')].filter(el => el !== card);
+            for (const sib of siblings) {
+                const sibRect = sib.getBoundingClientRect();
+                const midpoint = sibRect.top + sibRect.height / 2;
+                if (clientY < midpoint) {
+                    if (card.nextElementSibling !== sib) {
+                        passwordsListEl.insertBefore(card, sib);
+                    }
+                    return;
+                }
+            }
+            if (passwordsListEl.lastElementChild !== card) {
+                passwordsListEl.appendChild(card);
+            }
+        };
+
+        const runAutoScroll = () => {
+            if (!active || !scrollContainer) return;
+            const scRect = scrollContainer.getBoundingClientRect();
+            const threshold = 48;
+            if (lastClientY < scRect.top + threshold) {
+                scrollContainer.scrollTop -= 8;
+                repositionPlaceholder(lastClientY);
+            } else if (lastClientY > scRect.bottom - threshold) {
+                scrollContainer.scrollTop += 8;
+                repositionPlaceholder(lastClientY);
+            }
+            autoScrollFrame = requestAnimationFrame(runAutoScroll);
+        };
+
+        autoScrollFrame = requestAnimationFrame(runAutoScroll);
+
+        const onMove = (moveEvent) => {
+            if (!active) return;
+            lastClientY = moveEvent.clientY;
+            const deltaY = moveEvent.clientY - startY;
+            floatingCard.style.top = `${rect.top + deltaY}px`;
+            repositionPlaceholder(moveEvent.clientY);
+        };
+
+        const cleanup = () => {
+            if (!active) return;
+            active = false;
+            if (autoScrollFrame) cancelAnimationFrame(autoScrollFrame);
+            handle.removeEventListener('pointermove', onMove);
+            handle.removeEventListener('pointerup', onEnd);
+            handle.removeEventListener('pointercancel', onEnd);
+            try {
+                handle.releasePointerCapture(e.pointerId);
+            } catch (err) {}
+
+            floatingCard.remove();
+            card.classList.remove('password-card-placeholder');
+
+            const finalOrder = getOrder();
+            const changed = finalOrder.some((id, idx) => id !== initialOrder[idx]);
+            if (changed) {
+                persistPasswordOrder(finalOrder);
+            }
+        };
+
+        const onEnd = () => cleanup();
+
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onEnd);
+        handle.addEventListener('pointercancel', onEnd);
+    });
+};
+
 const setAutoSaveStatus = (text, state = "") => {
     if (!pwdAutosaveStatus) return;
     pwdAutosaveStatus.innerText = text;
@@ -2149,6 +2284,7 @@ const fetchPasswordsInBackground = async () => {
                         username: plain.username || "",
                         password: plain.password || "",
                         otherDetails: plain.otherDetails || "",
+                        sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : null,
                         updatedMs,
                         decryptError: false
                     };
@@ -2161,6 +2297,7 @@ const fetchPasswordsInBackground = async () => {
                         username: "Unable to decrypt with current PIN",
                         password: "",
                         otherDetails: "",
+                        sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : null,
                         updatedMs,
                         decryptError: true
                     };
@@ -2168,7 +2305,7 @@ const fetchPasswordsInBackground = async () => {
             })
         );
 
-        decryptedItems.sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0));
+        sortPasswordsList(decryptedItems);
         passwords = decryptedItems;
         passwordsLoaded = true;
         setVaultStatus("AES-256 Encrypted");
@@ -2246,6 +2383,15 @@ const renderPasswordsList = () => {
 
         const titleWrap = document.createElement('div');
         titleWrap.className = 'password-card-title-wrap';
+
+        if (!query && ownerPasswords.length > 1) {
+            const dragHandle = document.createElement('span');
+            dragHandle.className = 'password-drag-handle';
+            dragHandle.title = 'Drag to reorder';
+            dragHandle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+            attachPasswordDragHandler(dragHandle, card);
+            titleWrap.appendChild(dragHandle);
+        }
 
         const badge = document.createElement('div');
         badge.className = 'password-card-badge';
@@ -2458,8 +2604,13 @@ const savePasswordEntryNow = () => {
         const nowMs = Date.now();
 
         if (!editingPasswordId) {
+            const ownerOrders = passwords
+                .filter(p => (p.owner || "Gopi") === editingPasswordOwner && typeof p.sortOrder === 'number')
+                .map(p => p.sortOrder);
+            const newSortOrder = ownerOrders.length > 0 ? Math.min(...ownerOrders) - 1 : 0;
             const docRef = await db.collection("passwords").add({
                 profile: currentProfile,
+                sortOrder: newSortOrder,
                 ...encrypted,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp(),
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -2472,6 +2623,7 @@ const savePasswordEntryNow = () => {
                 username,
                 password,
                 otherDetails,
+                sortOrder: newSortOrder,
                 updatedMs: nowMs,
                 decryptError: false
             });
@@ -2481,6 +2633,7 @@ const savePasswordEntryNow = () => {
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
             const idx = passwords.findIndex(p => p.id === editingPasswordId);
+            const existingOrder = idx !== -1 ? passwords[idx].sortOrder : null;
             const updatedEntry = {
                 id: editingPasswordId,
                 owner: editingPasswordOwner,
@@ -2488,6 +2641,7 @@ const savePasswordEntryNow = () => {
                 username,
                 password,
                 otherDetails,
+                sortOrder: typeof existingOrder === 'number' ? existingOrder : null,
                 updatedMs: nowMs,
                 decryptError: false
             };
@@ -2498,6 +2652,7 @@ const savePasswordEntryNow = () => {
             }
         }
 
+        sortPasswordsList(passwords);
         renderPasswordsList();
         if (targetRevision === passwordSaveRevision) {
             setAutoSaveStatus('Saved encrypted to Firebase', 'saved');
