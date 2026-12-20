@@ -1,6 +1,6 @@
 // Expense Manager PWA - Service Worker
 // Cache version: bump this when you update the app
-const CACHE_NAME = 'expense-manager-v42';
+const CACHE_NAME = 'expense-manager-v44';
 
 // Files to cache for offline use
 const STATIC_ASSETS = [

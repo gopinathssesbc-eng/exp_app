@@ -538,6 +538,7 @@ const populateDropdowns = () => {
 
 // Logout Logic
 const handleLogout = () => {
+    if (activePasswordDragCleanup) activePasswordDragCleanup();
     userPin = "";
     vaultPin = "0488";
     expenses = [];
@@ -2161,55 +2162,162 @@ const persistPasswordOrder = async (orderedIds) => {
     }
 };
 
-const attachPasswordDragHandler = (handle, card) => {
-    handle.addEventListener('pointerdown', (e) => {
+let activePasswordDragCleanup = null;
+
+const attachPasswordDragHandler = (card) => {
+    let longPressTimer = null;
+    let isHolding = false;
+    let dragActivated = false;
+
+    card.addEventListener('contextmenu', (e) => {
+        if (isHolding || dragActivated) {
+            e.preventDefault();
+        }
+    });
+
+    card.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
-        e.preventDefault();
-        e.stopPropagation();
+        if (e.target.closest('button, a, input, textarea, select')) return;
+
+        if (activePasswordDragCleanup) {
+            activePasswordDragCleanup();
+        }
 
         const scrollContainer = document.getElementById('passwords-scroll-container');
-        const getOrder = () => [...passwordsListEl.querySelectorAll('.password-card')].map(el => el.dataset.id);
-        const initialOrder = getOrder();
-        const rect = card.getBoundingClientRect();
+        const startX = e.clientX;
         const startY = e.clientY;
-
-        const floatingCard = card.cloneNode(true);
-        floatingCard.classList.add('password-card-dragging');
-        floatingCard.style.top = `${rect.top}px`;
-        floatingCard.style.left = `${rect.left}px`;
-        floatingCard.style.width = `${rect.width}px`;
-        document.body.appendChild(floatingCard);
-
-        card.classList.add('password-card-placeholder');
-        try {
-            handle.setPointerCapture(e.pointerId);
-        } catch (err) {}
-
-        let active = true;
         let lastClientY = e.clientY;
+        isHolding = true;
+        dragActivated = false;
+
+        let floatingCard = null;
         let autoScrollFrame = null;
+        let rect = null;
+        let initialOrder = null;
+
+        const getOrder = () => [...passwordsListEl.querySelectorAll('.password-card')].map(el => el.dataset.id);
 
         const repositionPlaceholder = (clientY) => {
-            const siblings = [...passwordsListEl.querySelectorAll('.password-card')].filter(el => el !== card);
-            for (const sib of siblings) {
-                const sibRect = sib.getBoundingClientRect();
-                const midpoint = sibRect.top + sibRect.height / 2;
-                if (clientY < midpoint) {
-                    if (card.nextElementSibling !== sib) {
-                        passwordsListEl.insertBefore(card, sib);
-                    }
-                    return;
+            // Move down while pointer passes next sibling's 55% mark
+            let next = card.nextElementSibling;
+            while (next && next.classList.contains('password-card')) {
+                const nextRect = next.getBoundingClientRect();
+                if (clientY > nextRect.top + nextRect.height * 0.55) {
+                    passwordsListEl.insertBefore(card, next.nextElementSibling);
+                    next = card.nextElementSibling;
+                } else {
+                    break;
                 }
             }
-            if (passwordsListEl.lastElementChild !== card) {
-                passwordsListEl.appendChild(card);
+            // Move up while pointer passes previous sibling's 45% mark
+            let prev = card.previousElementSibling;
+            while (prev && prev.classList.contains('password-card')) {
+                const prevRect = prev.getBoundingClientRect();
+                if (clientY < prevRect.top + prevRect.height * 0.45) {
+                    passwordsListEl.insertBefore(card, prev);
+                    prev = card.previousElementSibling;
+                } else {
+                    break;
+                }
             }
         };
 
+        const cleanupAll = (commitOrder = true) => {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+            isHolding = false;
+
+            window.removeEventListener('pointermove', onPreMove);
+            window.removeEventListener('pointerup', onPreEnd);
+            window.removeEventListener('pointercancel', onPreEnd);
+            window.removeEventListener('touchmove', onPreTouchMove);
+            if (scrollContainer) {
+                scrollContainer.removeEventListener('scroll', onPreEnd);
+                scrollContainer.classList.remove('is-reordering');
+            }
+
+            window.removeEventListener('pointermove', onDragMove);
+            window.removeEventListener('pointerup', onDragEnd);
+            window.removeEventListener('pointercancel', onDragEnd);
+            window.removeEventListener('touchmove', onDragTouchMove);
+            window.removeEventListener('touchend', onDragEnd);
+            window.removeEventListener('touchcancel', onDragEnd);
+            window.removeEventListener('blur', onDragEnd);
+
+            document.body.classList.remove('vault-reordering');
+
+            if (autoScrollFrame) {
+                cancelAnimationFrame(autoScrollFrame);
+                autoScrollFrame = null;
+            }
+            if (floatingCard) {
+                floatingCard.remove();
+                floatingCard = null;
+            }
+            card.classList.remove('password-card-placeholder');
+
+            const wasActive = dragActivated;
+            dragActivated = false;
+            if (activePasswordDragCleanup === forceCancel) {
+                activePasswordDragCleanup = null;
+            }
+
+            if (wasActive && commitOrder && initialOrder) {
+                const finalOrder = getOrder();
+                const changed = finalOrder.some((id, idx) => id !== initialOrder[idx]);
+                if (changed) {
+                    persistPasswordOrder(finalOrder);
+                }
+            }
+        };
+
+        const forceCancel = () => cleanupAll(false);
+
+        const onPreMove = (moveEvent) => {
+            if (dragActivated) return;
+            if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 8) {
+                cleanupAll(false);
+            }
+        };
+
+        const onPreTouchMove = (touchEvent) => {
+            if (dragActivated || !touchEvent.touches || !touchEvent.touches[0]) return;
+            const t = touchEvent.touches[0];
+            if (Math.hypot(t.clientX - startX, t.clientY - startY) > 8) {
+                cleanupAll(false);
+            }
+        };
+
+        const onPreEnd = () => cleanupAll(false);
+
+        const updateFloatingPosition = (clientY) => {
+            lastClientY = clientY;
+            if (floatingCard && rect) {
+                floatingCard.style.top = `${rect.top + (clientY - startY)}px`;
+            }
+            repositionPlaceholder(clientY);
+        };
+
+        const onDragMove = (moveEvent) => {
+            if (!dragActivated) return;
+            if (moveEvent.cancelable) moveEvent.preventDefault();
+            updateFloatingPosition(moveEvent.clientY);
+        };
+
+        const onDragTouchMove = (touchEvent) => {
+            if (!dragActivated) return;
+            if (touchEvent.cancelable) touchEvent.preventDefault();
+            if (touchEvent.touches && touchEvent.touches[0]) {
+                updateFloatingPosition(touchEvent.touches[0].clientY);
+            }
+        };
+
+        const onDragEnd = () => cleanupAll(true);
+
         const runAutoScroll = () => {
-            if (!active || !scrollContainer) return;
+            if (!dragActivated || !scrollContainer) return;
             const scRect = scrollContainer.getBoundingClientRect();
-            const threshold = 48;
+            const threshold = 50;
             if (lastClientY < scRect.top + threshold) {
                 scrollContainer.scrollTop -= 8;
                 repositionPlaceholder(lastClientY);
@@ -2220,42 +2328,58 @@ const attachPasswordDragHandler = (handle, card) => {
             autoScrollFrame = requestAnimationFrame(runAutoScroll);
         };
 
-        autoScrollFrame = requestAnimationFrame(runAutoScroll);
+        const activateDrag = () => {
+            if (!isHolding || dragActivated) return;
+            dragActivated = true;
+            isHolding = false;
 
-        const onMove = (moveEvent) => {
-            if (!active) return;
-            lastClientY = moveEvent.clientY;
-            const deltaY = moveEvent.clientY - startY;
-            floatingCard.style.top = `${rect.top + deltaY}px`;
-            repositionPlaceholder(moveEvent.clientY);
-        };
-
-        const cleanup = () => {
-            if (!active) return;
-            active = false;
-            if (autoScrollFrame) cancelAnimationFrame(autoScrollFrame);
-            handle.removeEventListener('pointermove', onMove);
-            handle.removeEventListener('pointerup', onEnd);
-            handle.removeEventListener('pointercancel', onEnd);
-            try {
-                handle.releasePointerCapture(e.pointerId);
-            } catch (err) {}
-
-            floatingCard.remove();
-            card.classList.remove('password-card-placeholder');
-
-            const finalOrder = getOrder();
-            const changed = finalOrder.some((id, idx) => id !== initialOrder[idx]);
-            if (changed) {
-                persistPasswordOrder(finalOrder);
+            window.removeEventListener('pointermove', onPreMove);
+            window.removeEventListener('pointerup', onPreEnd);
+            window.removeEventListener('pointercancel', onPreEnd);
+            window.removeEventListener('touchmove', onPreTouchMove);
+            if (scrollContainer) {
+                scrollContainer.removeEventListener('scroll', onPreEnd);
+                scrollContainer.classList.add('is-reordering');
             }
+
+            if (navigator.vibrate) {
+                try { navigator.vibrate(25); } catch (err) {}
+            }
+
+            initialOrder = getOrder();
+            rect = card.getBoundingClientRect();
+
+            document.body.classList.add('vault-reordering');
+            floatingCard = card.cloneNode(true);
+            floatingCard.classList.add('password-card-dragging');
+            floatingCard.style.top = `${rect.top}px`;
+            floatingCard.style.left = `${rect.left}px`;
+            floatingCard.style.width = `${rect.width}px`;
+            document.body.appendChild(floatingCard);
+
+            card.classList.add('password-card-placeholder');
+            activePasswordDragCleanup = forceCancel;
+
+            window.addEventListener('pointermove', onDragMove);
+            window.addEventListener('pointerup', onDragEnd);
+            window.addEventListener('pointercancel', onDragEnd);
+            window.addEventListener('touchmove', onDragTouchMove, { passive: false });
+            window.addEventListener('touchend', onDragEnd);
+            window.addEventListener('touchcancel', onDragEnd);
+            window.addEventListener('blur', onDragEnd);
+
+            autoScrollFrame = requestAnimationFrame(runAutoScroll);
         };
 
-        const onEnd = () => cleanup();
+        window.addEventListener('pointermove', onPreMove);
+        window.addEventListener('pointerup', onPreEnd);
+        window.addEventListener('pointercancel', onPreEnd);
+        window.addEventListener('touchmove', onPreTouchMove, { passive: true });
+        if (scrollContainer) {
+            scrollContainer.addEventListener('scroll', onPreEnd, { passive: true });
+        }
 
-        handle.addEventListener('pointermove', onMove);
-        handle.addEventListener('pointerup', onEnd);
-        handle.addEventListener('pointercancel', onEnd);
+        longPressTimer = setTimeout(activateDrag, 380);
     });
 };
 
@@ -2343,6 +2467,9 @@ const copyTextToClipboard = async (text, label) => {
 
 const renderPasswordsList = () => {
     if (!passwordsListEl) return;
+    if (activePasswordDragCleanup) {
+        activePasswordDragCleanup();
+    }
 
     const ownerPasswords = passwords.filter(item => (item.owner || "Gopi") === activePasswordOwner);
     const query = (passwordSearchInput ? passwordSearchInput.value : "").trim().toLowerCase();
@@ -2376,6 +2503,9 @@ const renderPasswordsList = () => {
         const card = document.createElement('div');
         card.className = 'glass-card password-card';
         card.dataset.id = item.id;
+        if (!query && ownerPasswords.length > 1) {
+            attachPasswordDragHandler(card);
+        }
 
         // Card Header (Heading + Edit + Delete)
         const header = document.createElement('div');
@@ -2383,15 +2513,6 @@ const renderPasswordsList = () => {
 
         const titleWrap = document.createElement('div');
         titleWrap.className = 'password-card-title-wrap';
-
-        if (!query && ownerPasswords.length > 1) {
-            const dragHandle = document.createElement('span');
-            dragHandle.className = 'password-drag-handle';
-            dragHandle.title = 'Drag to reorder';
-            dragHandle.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
-            attachPasswordDragHandler(dragHandle, card);
-            titleWrap.appendChild(dragHandle);
-        }
 
         const badge = document.createElement('div');
         badge.className = 'password-card-badge';
@@ -2740,6 +2861,7 @@ vaultOwnerTabs.forEach((tab) => {
 });
 
 const switchSectionView = async (targetView) => {
+    if (activePasswordDragCleanup) activePasswordDragCleanup();
     if (targetView === 'passwords') {
         dashboardView.classList.remove('active-view');
         passwordsView.classList.add('active-view');
