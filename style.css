@@ -1661,6 +1661,11 @@ body.vault-reordering * {
     margin-bottom: 0.85rem;
 }
 
+.summary-card.active-type-card {
+    border-color: rgba(129, 140, 248, 0.72);
+    box-shadow: 0 0 18px rgba(99, 102, 241, 0.24);
+}
+
 .emi-kpi-card.active-type-card {
     border-color: rgba(245, 158, 11, 0.7);
     box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);

@@ -122,7 +122,6 @@ const breakdownList = document.getElementById('breakdown-list');
 const googleLoginBtn = document.getElementById('google-login-btn');
 const loginError = document.getElementById('login-error');
 const logoutBtn = document.getElementById('logout-btn');
-const refreshBtn = document.getElementById('refresh-btn');
 const dashboardGreeting = document.getElementById('dashboard-greeting');
 const dashboardDateLabel = document.getElementById('dashboard-date-label');
 
@@ -782,17 +781,13 @@ const handleLogout = async () => {
 
 logoutBtn.addEventListener('click', handleLogout);
 
-if (refreshBtn) {
-    refreshBtn.addEventListener('click', async () => {
-        if (!currentUser) return;
-        refreshBtn.classList.add('spinning');
-        await fetchDataInBackground(userPin);
-        refreshBtn.classList.remove('spinning');
-        showToast('Dashboard synced');
-    });
-}
-
 const updateDashboardTypeUI = () => {
+    if (totalMonthlySummaryCard) {
+        totalMonthlySummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'All');
+    }
+    if (monthlySummaryCard) {
+        monthlySummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'Expense');
+    }
     if (emiSummaryCard) {
         emiSummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'EMI');
     }
@@ -985,25 +980,12 @@ if (clearFilterBtn) {
     });
 }
 
-if (monthlySummaryCard) {
-    monthlySummaryCard.addEventListener('click', () => {
-        const now = new Date();
-        const label = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-        showMonthBreakdown(now.getMonth(), now.getFullYear(), label);
-    });
-}
-
-if (totalMonthlySummaryCard) {
-    totalMonthlySummaryCard.addEventListener('click', () => {
-        openAllExpensesModal();
-    });
-}
-
 const applyDashboardTypeFilter = (type) => {
     dashboardTypeFilter = type;
     activeFilter = null;
     updateDashboardTypeUI();
     updateBreakdownChart();
+    updateTrendChart();
     updateRecentList();
 };
 
@@ -1011,6 +993,14 @@ const toggleDashboardTypeFilter = (type) => {
     const nextType = (dashboardTypeFilter === type && type !== 'All') ? 'All' : type;
     applyDashboardTypeFilter(nextType);
 };
+
+if (totalMonthlySummaryCard) {
+    totalMonthlySummaryCard.addEventListener('click', () => applyDashboardTypeFilter('All'));
+}
+
+if (monthlySummaryCard) {
+    monthlySummaryCard.addEventListener('click', () => toggleDashboardTypeFilter('Expense'));
+}
 
 if (emiSummaryCard) {
     emiSummaryCard.addEventListener('click', () => toggleDashboardTypeFilter('EMI'));
@@ -1493,12 +1483,37 @@ const updateTrendChart = () => {
     expenseGradient.addColorStop(0, 'rgba(99, 102, 241, 0.92)');
     expenseGradient.addColorStop(1, 'rgba(99, 102, 241, 0.45)');
 
+    const typeChartConfig = {
+        Expense: {
+            titleLabel: 'Expense',
+            datasetLabel: 'Expense',
+            backgroundColor: expenseGradient,
+            borderColor: '#818cf8'
+        },
+        EMI: {
+            titleLabel: 'EMI',
+            datasetLabel: 'EMI',
+            backgroundColor: 'rgba(245, 158, 11, 0.88)',
+            borderColor: '#fbbf24'
+        },
+        Savings: {
+            titleLabel: 'Savings',
+            datasetLabel: 'Investment',
+            backgroundColor: 'rgba(16, 185, 129, 0.88)',
+            borderColor: '#34d399'
+        }
+    };
+    const activeTypeCfg = typeChartConfig[dashboardTypeFilter] || null;
+    const isStackedAll = !activeTypeCfg;
+
     if (trendMode === 'daily') {
         const { year, month, ym } = getSelectedMonthYear();
         const daysInMonth = new Date(year, month, 0).getDate();
         const monthName = new Date(year, month - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
         if (trendCardTitle) {
-            trendCardTitle.innerText = `Daily Total (${monthName})`;
+            trendCardTitle.innerText = isStackedAll
+                ? `Daily Total (${monthName})`
+                : `Daily ${activeTypeCfg.titleLabel} (${monthName})`;
         }
         if (trendCardHint) trendCardHint.innerText = 'Tap a day bar to filter entries';
 
@@ -1522,39 +1537,55 @@ const updateTrendChart = () => {
         });
 
         const dayLabels = Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
+        const dailySeriesByType = {
+            Expense: dailyExpense,
+            EMI: dailyEmi,
+            Savings: dailyInvestment
+        };
+        const dailyDatasets = isStackedAll
+            ? [
+                {
+                    label: 'Expense',
+                    data: dailyExpense,
+                    backgroundColor: expenseGradient,
+                    borderColor: '#818cf8',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    stack: 'dailyStack'
+                },
+                {
+                    label: 'EMI',
+                    data: dailyEmi,
+                    backgroundColor: 'rgba(245, 158, 11, 0.88)',
+                    borderColor: '#fbbf24',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    stack: 'dailyStack'
+                },
+                {
+                    label: 'Investment',
+                    data: dailyInvestment,
+                    backgroundColor: 'rgba(16, 185, 129, 0.88)',
+                    borderColor: '#34d399',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    stack: 'dailyStack'
+                }
+            ]
+            : [{
+                label: activeTypeCfg.datasetLabel,
+                data: dailySeriesByType[dashboardTypeFilter],
+                backgroundColor: activeTypeCfg.backgroundColor,
+                borderColor: activeTypeCfg.borderColor,
+                borderWidth: 1,
+                borderRadius: 4
+            }];
+
         trendChartInstance = new Chart(trendChartCanvas, {
             type: 'bar',
             data: {
                 labels: dayLabels,
-                datasets: [
-                    {
-                        label: 'Expense',
-                        data: dailyExpense,
-                        backgroundColor: expenseGradient,
-                        borderColor: '#818cf8',
-                        borderWidth: 1,
-                        borderRadius: 3,
-                        stack: 'dailyStack'
-                    },
-                    {
-                        label: 'EMI',
-                        data: dailyEmi,
-                        backgroundColor: 'rgba(245, 158, 11, 0.88)',
-                        borderColor: '#fbbf24',
-                        borderWidth: 1,
-                        borderRadius: 3,
-                        stack: 'dailyStack'
-                    },
-                    {
-                        label: 'Investment',
-                        data: dailyInvestment,
-                        backgroundColor: 'rgba(16, 185, 129, 0.88)',
-                        borderColor: '#34d399',
-                        borderWidth: 1,
-                        borderRadius: 3,
-                        stack: 'dailyStack'
-                    }
-                ]
+                datasets: dailyDatasets
             },
             options: {
                 responsive: true,
@@ -1563,13 +1594,13 @@ const updateTrendChart = () => {
                 interaction: { mode: 'index', intersect: false },
                 scales: {
                     y: {
-                        stacked: true,
+                        stacked: isStackedAll,
                         beginAtZero: true,
                         grid: { color: 'rgba(255, 255, 255, 0.08)' },
                         ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
                     },
                     x: {
-                        stacked: true,
+                        stacked: isStackedAll,
                         grid: { display: false },
                         ticks: { color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }
                     }
@@ -1583,10 +1614,12 @@ const updateTrendChart = () => {
                         callbacks: {
                             title: (items) => `${monthName} • Day ${items[0].label}`,
                             label: (c) => ` ${c.dataset.label}: ${formatCurrency(c.parsed.y)}`,
-                            footer: (items) => {
-                                const sum = items.reduce((acc, item) => acc + (item.parsed.y || 0), 0);
-                                return `Total: ${formatCurrency(sum)}`;
-                            }
+                            footer: isStackedAll
+                                ? (items) => {
+                                    const sum = items.reduce((acc, item) => acc + (item.parsed.y || 0), 0);
+                                    return `Total: ${formatCurrency(sum)}`;
+                                }
+                                : undefined
                         }
                     }
                 },
@@ -1602,9 +1635,15 @@ const updateTrendChart = () => {
     }
 
     if (trendCardTitle) {
-        trendCardTitle.innerText = 'Last 6 Months Total Expense';
+        trendCardTitle.innerText = isStackedAll
+            ? 'Last 6 Months Total Expense'
+            : `Last 6 Months ${activeTypeCfg.titleLabel}`;
     }
-    if (trendCardHint) trendCardHint.innerText = 'Expense + EMI + Investment • Tap a bar for account split';
+    if (trendCardHint) {
+        trendCardHint.innerText = isStackedAll
+            ? 'Expense + EMI + Investment • Tap a bar for account split'
+            : 'Tap a bar for account split';
+    }
 
     // Generate last 6 months labels
     const labels = [];
@@ -1633,63 +1672,99 @@ const updateTrendChart = () => {
     const emiData = monthlyData.map(m => m.emi);
     const investmentData = monthlyData.map(m => m.investment);
     const totalData = monthlyData.map(m => m.expense + m.emi + m.investment);
+    const monthlySeriesByType = {
+        Expense: expenseData,
+        EMI: emiData,
+        Savings: investmentData
+    };
+    const barTopTotals = isStackedAll ? totalData : monthlySeriesByType[dashboardTypeFilter];
+    const monthlyDatasets = isStackedAll
+        ? [
+            {
+                type: 'line',
+                label: 'Total',
+                data: totalData,
+                borderColor: '#38bdf8',
+                backgroundColor: '#38bdf8',
+                borderWidth: 2.5,
+                pointRadius: 4,
+                pointHoverRadius: 7,
+                pointBackgroundColor: '#38bdf8',
+                pointBorderColor: '#090b12',
+                pointBorderWidth: 2,
+                tension: 0.35,
+                fill: false,
+                stack: 'trendLine',
+                order: 0
+            },
+            {
+                type: 'bar',
+                label: 'Expense',
+                data: expenseData,
+                backgroundColor: expenseGradient,
+                borderColor: '#818cf8',
+                borderWidth: 1,
+                borderRadius: 4,
+                stack: 'monthlyStack',
+                order: 1
+            },
+            {
+                type: 'bar',
+                label: 'EMI',
+                data: emiData,
+                backgroundColor: 'rgba(245, 158, 11, 0.88)',
+                borderColor: '#fbbf24',
+                borderWidth: 1,
+                borderRadius: 4,
+                stack: 'monthlyStack',
+                order: 2
+            },
+            {
+                type: 'bar',
+                label: 'Investment',
+                data: investmentData,
+                backgroundColor: 'rgba(16, 185, 129, 0.88)',
+                borderColor: '#34d399',
+                borderWidth: 1,
+                borderRadius: 4,
+                stack: 'monthlyStack',
+                order: 3
+            }
+        ]
+        : [
+            {
+                type: 'line',
+                label: 'Trend',
+                data: barTopTotals,
+                borderColor: '#38bdf8',
+                backgroundColor: '#38bdf8',
+                borderWidth: 2.5,
+                pointRadius: 4,
+                pointHoverRadius: 7,
+                pointBackgroundColor: '#38bdf8',
+                pointBorderColor: '#090b12',
+                pointBorderWidth: 2,
+                tension: 0.35,
+                fill: false,
+                order: 0
+            },
+            {
+                type: 'bar',
+                label: activeTypeCfg.datasetLabel,
+                data: barTopTotals,
+                backgroundColor: activeTypeCfg.backgroundColor,
+                borderColor: activeTypeCfg.borderColor,
+                borderWidth: 1,
+                borderRadius: 6,
+                order: 1
+            }
+        ];
     
     trendChartInstance = new Chart(trendChartCanvas, {
         type: 'bar',
         data: {
             labels: labels,
-            datasets: [
-                {
-                    type: 'line',
-                    label: 'Total',
-                    data: totalData,
-                    borderColor: '#38bdf8',
-                    backgroundColor: '#38bdf8',
-                    borderWidth: 2.5,
-                    pointRadius: 4,
-                    pointHoverRadius: 7,
-                    pointBackgroundColor: '#38bdf8',
-                    pointBorderColor: '#090b12',
-                    pointBorderWidth: 2,
-                    tension: 0.35,
-                    fill: false,
-                    stack: 'trendLine',
-                    order: 0
-                },
-                {
-                    type: 'bar',
-                    label: 'Expense',
-                    data: expenseData,
-                    backgroundColor: expenseGradient,
-                    borderColor: '#818cf8',
-                    borderWidth: 1,
-                    borderRadius: 4,
-                    stack: 'monthlyStack',
-                    order: 1
-                },
-                {
-                    type: 'bar',
-                    label: 'EMI',
-                    data: emiData,
-                    backgroundColor: 'rgba(245, 158, 11, 0.88)',
-                    borderColor: '#fbbf24',
-                    borderWidth: 1,
-                    borderRadius: 4,
-                    stack: 'monthlyStack',
-                    order: 2
-                },
-                {
-                    type: 'bar',
-                    label: 'Investment',
-                    data: investmentData,
-                    backgroundColor: 'rgba(16, 185, 129, 0.88)',
-                    borderColor: '#34d399',
-                    borderWidth: 1,
-                    borderRadius: 4,
-                    stack: 'monthlyStack',
-                    order: 3
-                }
-            ]
+            datasets: monthlyDatasets
         },
         options: {
             responsive: true,
@@ -1698,13 +1773,13 @@ const updateTrendChart = () => {
             interaction: { mode: 'index', intersect: false },
             scales: {
                 y: {
-                    stacked: true,
+                    stacked: isStackedAll,
                     beginAtZero: true,
                     grid: { color: 'rgba(255, 255, 255, 0.08)' },
                     ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
                 },
                 x: {
-                    stacked: true,
+                    stacked: isStackedAll,
                     grid: { display: false },
                     ticks: { color: '#cbd5e1' }
                 }
@@ -1738,7 +1813,7 @@ const updateTrendChart = () => {
                 ctx.fillStyle = '#e2e8f0';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'bottom';
-                totalData.forEach((total, index) => {
+                barTopTotals.forEach((total, index) => {
                     if (total > 0) {
                         const xPos = scales.x.getPixelForValue(index);
                         const yPos = scales.y.getPixelForValue(total);
