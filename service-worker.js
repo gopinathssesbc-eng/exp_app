@@ -1,6 +1,6 @@
 // Expense Manager PWA - Service Worker
 // Cache version: bump this when you update the app
-const CACHE_NAME = 'expense-manager-v44';
+const CACHE_NAME = 'expense-manager-v45';
 
 // Files to cache for offline use
 const STATIC_ASSETS = [
@@ -50,9 +50,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Always go to network for Firebase & Google Apps Script calls
+  // Always go to network for Firebase, Google Auth & Google Apps Script calls
   const isNetworkOnly = (
     url.hostname.includes('firestore.googleapis.com') ||
+    url.hostname.includes('identitytoolkit.googleapis.com') ||
+    url.hostname.includes('securetoken.googleapis.com') ||
+    url.hostname.includes('accounts.google.com') ||
+    url.hostname.includes('apis.google.com') ||
+    url.hostname.includes('www.googleapis.com') ||
     url.hostname.includes('firebase.com') ||
     url.hostname.includes('firebaseio.com') ||
     url.hostname.includes('script.google.com') ||

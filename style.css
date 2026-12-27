@@ -342,6 +342,41 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     transform: translateY(0);
 }
 
+.google-signin-btn {
+    width: 100%;
+    margin-top: 1.5rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    background: #ffffff;
+    color: #0f172a;
+    border: none;
+    font-size: 0.98rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.7rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    transition: var(--transition);
+}
+
+.google-signin-btn:hover {
+    background: #f1f5f9;
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(99, 102, 241, 0.28);
+}
+
+.google-signin-btn:active {
+    transform: translateY(0);
+}
+
+.google-signin-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    transform: none;
+}
+
 .icon-btn {
     background: none;
     border: none;

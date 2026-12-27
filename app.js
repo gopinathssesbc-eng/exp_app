@@ -9,7 +9,13 @@ const firebaseConfig = {
   appId: "1:89696367981:web:7f8416674a199fe78e5664"
 };
 firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
 const db = firebase.firestore();
+
+const ALLOWED_EMAILS = [
+  'gopinathrao002@gmail.com',
+  'nishmitham23@gmail.com'
+];
 
 // REPLACE THIS URL WITH YOUR GOOGLE APPS SCRIPT WEB APP URL
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyHUr86vmYWZFi4gBDKkq15wZL1rG4UdLHDNY1gXqBgvjfZec9DSPJpu6FHyFsWLL-L/exec";
@@ -18,9 +24,11 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyHUr86vmYWZFi4gBDKk
 let expenses = [];
 let passwords = [];
 let passwordsLoaded = false;
-let userPin = "";
+let userPin = "0488";
 let vaultPin = "0488";
 let currentProfile = "Gopi";
+let currentUser = null;
+let activeAuthUid = null;
 let editingRowIndex = null;
 let editingPasswordId = null;
 let activePasswordOwner = "Gopi";
@@ -91,8 +99,7 @@ const closeBreakdownBtn = document.getElementById('close-breakdown-btn');
 const breakdownMonthTitle = document.getElementById('breakdown-month-title');
 const breakdownChartCanvas = document.getElementById('breakdown-chart');
 const breakdownList = document.getElementById('breakdown-list');
-const pinInput = document.getElementById('pin-input');
-const loginBtn = document.getElementById('login-btn');
+const googleLoginBtn = document.getElementById('google-login-btn');
 const loginError = document.getElementById('login-error');
 const logoutBtn = document.getElementById('logout-btn');
 const refreshBtn = document.getElementById('refresh-btn');
@@ -258,7 +265,10 @@ const updateHeaderContext = () => {
     else if (hour < 17) greeting = 'Good afternoon';
 
     if (dashboardGreeting) {
-        dashboardGreeting.innerText = `${greeting}, ${currentProfile}`;
+        const displayUser = currentUser && currentUser.email
+            ? (currentUser.email.toLowerCase().includes('nishmitha') ? 'Nishmitha' : 'Gopi')
+            : currentProfile;
+        dashboardGreeting.innerText = `${greeting}, ${displayUser}`;
     }
     if (dashboardDateLabel) {
         dashboardDateLabel.innerText = now.toLocaleDateString('en-IN', {
@@ -288,54 +298,53 @@ const hideLoading = () => {
 
 
 
-// Login Logic
-pinInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-        loginBtn.click();
-    }
-});
+// Firebase Google Auth Logic
+const isAuthorizedUser = (user) => {
+    if (!user || !user.email) return false;
+    return ALLOWED_EMAILS.includes(user.email.trim().toLowerCase());
+};
 
-let prefetchPromise = null;
+const createGoogleProvider = () => {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    return provider;
+};
 
-loginBtn.addEventListener('click', async () => {
-    const pin = pinInput.value;
-    if (pin.length !== 4) {
-        loginError.innerText = "Please enter a 4-digit PIN.";
-        return;
-    }
-    
-    showLoading("Verifying PIN...");
-    
-    try {
-        const settingsDoc = await db.collection("settings").doc(currentProfile).get();
-        let validPin = "0488"; // Static fallback password
-        if (settingsDoc.exists && settingsDoc.data().pin) {
-            validPin = settingsDoc.data().pin;
-        }
-        
-        if (pin === validPin || pin === "0488") {
-            userPin = pin;
-            vaultPin = validPin;
-            loginError.innerText = "";
-            localStorage.setItem('appPin', pin);
-            
-            loginView.classList.remove('active-view');
-            passwordsView.classList.remove('active-view');
-            dashboardView.classList.add('active-view');
-            
-            showLoading("Syncing data...");
-            await fetchDataInBackground(pin);
+if (googleLoginBtn) {
+    googleLoginBtn.addEventListener('click', async () => {
+        loginError.innerText = "";
+        googleLoginBtn.disabled = true;
+        showLoading("Signing in with Google...");
+
+        const provider = createGoogleProvider();
+        try {
+            await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+            await auth.signInWithPopup(provider);
+        } catch (err) {
+            console.error("Google Sign-In error:", err);
+            const fallbackCodes = [
+                'auth/popup-blocked',
+                'auth/operation-not-supported-in-environment',
+                'auth/operation-not-supported-in-this-environment'
+            ];
+            if (err && fallbackCodes.includes(err.code)) {
+                try {
+                    await auth.signInWithRedirect(provider);
+                    return;
+                } catch (redirectErr) {
+                    console.error("Redirect fallback error:", redirectErr);
+                    loginError.innerText = redirectErr.message || "Google Sign-In failed.";
+                }
+            } else if (err && (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request')) {
+                loginError.innerText = "Sign-in cancelled.";
+            } else {
+                loginError.innerText = (err && err.message) ? err.message : "Google Sign-In failed.";
+            }
             hideLoading();
-        } else {
-            loginError.innerText = "Invalid PIN";
-            hideLoading();
+            googleLoginBtn.disabled = false;
         }
-    } catch (e) {
-        console.error(e);
-        loginError.innerText = "Error verifying PIN.";
-        hideLoading();
-    }
-});
+    });
+}
 
 let activeSheetSyncPromise = null;
 let pendingSheetSync = false;
@@ -425,10 +434,12 @@ const fetchDataInBackground = async (pin) => {
         
         const settingsDoc = await db.collection("settings").doc(currentProfile).get();
         appSettings = settingsDoc.exists ? settingsDoc.data() : { paidFrom: [], categories: [] };
-        vaultPin = (appSettings && appSettings.pin) ? appSettings.pin : (pin || "0488");
+        const resolvedPin = (appSettings && appSettings.pin) ? appSettings.pin : (pin || "0488");
+        userPin = resolvedPin;
+        vaultPin = resolvedPin;
         
         try {
-            localStorage.setItem('appPin', pin);
+            localStorage.setItem('appPin', resolvedPin);
             localStorage.setItem('appExpenses', JSON.stringify(expenses));
             localStorage.setItem('appSettings', JSON.stringify(appSettings));
         } catch (e) {}
@@ -446,68 +457,99 @@ const fetchDataInBackground = async (pin) => {
         const now = Date.now();
         if (now - lastSync > 86400000) {
             console.log("Triggering daily sync to Google Sheets...");
-            syncToGoogleSheets(pin).catch(err => console.error("Daily Google Sheets sync failed:", err));
+            syncToGoogleSheets(resolvedPin).catch(err => console.error("Daily Google Sheets sync failed:", err));
         }
         
     } catch (error) {
         console.error("Firebase fetch failed:", error);
+        if (error && error.code === 'permission-denied') {
+            showToast('Firestore access denied for this account');
+        }
     }
 };
 
-// Detect if app is running as an installed PWA vs regular browser tab
-const isInstalledPWA = () => {
-    return (
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: fullscreen)').matches ||
-        window.matchMedia('(display-mode: minimal-ui)').matches ||
-        window.navigator.standalone === true ||
-        window.location.search.includes('mode=standalone') ||
-        document.referrer.includes('android-app://')
-    );
-};
+// Persistent one-time Google Sign-In listener (auto-opens app once authenticated)
+const initAuthSession = () => {
+    showLoading("Loading Expense Manager...");
+    const authFallbackTimer = setTimeout(() => {
+        if (!dashboardView.classList.contains('active-view') && !passwordsView.classList.contains('active-view')) {
+            loginView.classList.add('active-view');
+            hideLoading();
+        }
+    }, 5000);
 
-// Auto-bypass login ONLY in installed app; ALWAYS require password in web browser
-const checkAppModeAndAuth = async () => {
-    if (isInstalledPWA()) {
-        console.log("[PWA] Running as installed app: bypassing login screen...");
-        loginView.classList.remove('active-view');
-        dashboardView.classList.add('active-view');
-        showLoading("Loading Expense Manager...");
+    auth.getRedirectResult().catch((err) => {
+        console.error("Redirect sign-in error:", err);
+        if (err && err.message) {
+            loginError.innerText = err.message;
+        }
+    });
 
-        let pin = localStorage.getItem('appPin');
-        if (!pin) {
-            try {
-                const settingsDoc = await db.collection("settings").doc(currentProfile).get();
-                if (settingsDoc.exists && settingsDoc.data().pin) {
-                    pin = settingsDoc.data().pin;
-                } else {
-                    pin = "0488";
-                }
-                localStorage.setItem('appPin', pin);
-            } catch (err) {
-                pin = "0488";
-            }
+    auth.onAuthStateChanged(async (user) => {
+        clearTimeout(authFallbackTimer);
+        if (!user) {
+            activeAuthUid = null;
+            currentUser = null;
+            expenses = [];
+            passwords = [];
+            passwordsLoaded = false;
+            dashboardView.classList.remove('active-view');
+            passwordsView.classList.remove('active-view');
+            loginView.classList.add('active-view');
+            if (googleLoginBtn) googleLoginBtn.disabled = false;
+            hideLoading();
+            return;
         }
 
-        userPin = pin;
+        if (!isAuthorizedUser(user)) {
+            const rejectedEmail = user.email || "this account";
+            activeAuthUid = null;
+            currentUser = null;
+            try {
+                await auth.signOut();
+            } catch (e) {}
+            dashboardView.classList.remove('active-view');
+            passwordsView.classList.remove('active-view');
+            loginView.classList.add('active-view');
+            loginError.innerText = `Access denied: ${rejectedEmail} is not authorized.`;
+            if (googleLoginBtn) googleLoginBtn.disabled = false;
+            hideLoading();
+            return;
+        }
+
+        if (activeAuthUid === user.uid) {
+            hideLoading();
+            return;
+        }
+
+        activeAuthUid = user.uid;
+        currentUser = user;
+        loginError.innerText = "";
+        if (googleLoginBtn) googleLoginBtn.disabled = false;
+
+        loginView.classList.remove('active-view');
+        passwordsView.classList.remove('active-view');
+        dashboardView.classList.add('active-view');
+
+        const cachedPin = localStorage.getItem('appPin') || "0488";
+        userPin = cachedPin;
+        vaultPin = cachedPin;
+
+        showLoading("Syncing data...");
         try {
-            await fetchDataInBackground(pin);
+            await fetchDataInBackground(cachedPin);
         } catch (err) {
-            console.error("[PWA] Auto login fetch error:", err);
+            console.error("Initial sync error:", err);
         } finally {
             hideLoading();
         }
-    } else {
-        console.log("[Browser] Running in web browser: PIN login required.");
-        loginView.classList.add('active-view');
-        dashboardView.classList.remove('active-view');
-    }
+    });
 };
 
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', checkAppModeAndAuth);
+    document.addEventListener('DOMContentLoaded', initAuthSession);
 } else {
-    checkAppModeAndAuth();
+    initAuthSession();
 }
 
 const populateDropdowns = () => {
@@ -537,9 +579,11 @@ const populateDropdowns = () => {
 };
 
 // Logout Logic
-const handleLogout = () => {
+const handleLogout = async () => {
     if (activePasswordDragCleanup) activePasswordDragCleanup();
-    userPin = "";
+    activeAuthUid = null;
+    currentUser = null;
+    userPin = "0488";
     vaultPin = "0488";
     expenses = [];
     passwords = [];
@@ -556,13 +600,9 @@ const handleLogout = () => {
     activeFilter = null;
     displayedMonthlyTotal = 0;
     displayedYearlyTotal = 0;
-    pinInput.value = "";
     if (passwordSearchInput) passwordSearchInput.value = "";
     if (passwordsListEl) passwordsListEl.innerHTML = "";
     localStorage.removeItem('appPin');
-    dashboardView.classList.remove('active-view');
-    passwordsView.classList.remove('active-view');
-    loginView.classList.add('active-view');
     if (chartInstance) {
         chartInstance.destroy();
         chartInstance = null;
@@ -575,13 +615,21 @@ const handleLogout = () => {
         breakdownChartInstance.destroy();
         breakdownChartInstance = null;
     }
+    try {
+        await auth.signOut();
+    } catch (err) {
+        console.error("Sign out error:", err);
+    }
+    dashboardView.classList.remove('active-view');
+    passwordsView.classList.remove('active-view');
+    loginView.classList.add('active-view');
 };
 
 logoutBtn.addEventListener('click', handleLogout);
 
 if (refreshBtn) {
     refreshBtn.addEventListener('click', async () => {
-        if (!userPin) return;
+        if (!currentUser) return;
         refreshBtn.classList.add('spinning');
         await fetchDataInBackground(userPin);
         refreshBtn.classList.remove('spinning');
