@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=51">
+    <link rel="stylesheet" href="style.css?v=54">
 </head>
 <body>
     <!-- Ambient Animated Background -->
@@ -59,7 +59,7 @@
                 <p id="login-error" class="error-msg"></p>
             </div>
             <div style="position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.4); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.5px;">
-                v51 &bull; Expense, EMI, Savings &amp; Vault
+                v54 &bull; Expense, EMI, Savings &amp; Vault
             </div>
         </section>
 
@@ -88,21 +88,21 @@
             </header>
 
             <div class="summary-cards">
-                <div class="glass-card summary-card interactive-card stagger-1" id="monthly-summary-card" role="button" tabindex="0" title="Tap to inspect this month's expense account split">
+                <div class="glass-card summary-card interactive-card stagger-1" id="total-monthly-summary-card" role="button" tabindex="0" title="Tap to explore all transactions">
                     <div class="summary-card-top">
-                        <h3>Monthly Spending</h3>
-                        <span id="monthly-trend-badge" class="trend-badge neutral">—</span>
-                    </div>
-                    <p id="monthly-total" class="kpi-value">₹0</p>
-                    <span id="monthly-meta" class="summary-sub">0 expenses</span>
-                </div>
-                <div class="glass-card summary-card interactive-card stagger-2" id="total-monthly-summary-card" role="button" tabindex="0" title="Tap to explore all transactions">
-                    <div class="summary-card-top">
-                        <h3>Total Monthly Spending</h3>
+                        <h3>Total Monthly Expense</h3>
                         <span id="total-monthly-badge" class="trend-badge accent">Total</span>
                     </div>
                     <p id="total-monthly-total" class="kpi-value">₹0</p>
                     <span id="total-monthly-meta" class="summary-sub">Exp + EMI + Savings</span>
+                </div>
+                <div class="glass-card summary-card interactive-card stagger-2" id="monthly-summary-card" role="button" tabindex="0" title="Tap to inspect this month's expense account split">
+                    <div class="summary-card-top">
+                        <h3>Monthly Expense</h3>
+                        <span id="monthly-trend-badge" class="trend-badge neutral">—</span>
+                    </div>
+                    <p id="monthly-total" class="kpi-value">₹0</p>
+                    <span id="monthly-meta" class="summary-sub">0 expenses</span>
                 </div>
             </div>
 
@@ -124,32 +124,6 @@
                     <p id="savings-monthly-total" class="kpi-value text-success">₹0</p>
                     <span id="savings-monthly-meta" class="summary-sub">₹0 YTD</span>
                 </div>
-            </div>
-
-            <!-- Dashboard View Type Filter -->
-            <div class="dashboard-type-bar stagger-2">
-                <div class="segmented-control type-filter-control" id="dashboard-type-tabs" role="tablist" aria-label="Filter dashboard by entry type">
-                    <button type="button" class="seg-btn active" data-dashboard-type="All">All</button>
-                    <button type="button" class="seg-btn" data-dashboard-type="Expense">Expenses</button>
-                    <button type="button" class="seg-btn" data-dashboard-type="EMI">EMIs</button>
-                    <button type="button" class="seg-btn" data-dashboard-type="Savings">Savings</button>
-                </div>
-            </div>
-
-            <!-- Quick Interactive Insights Strip -->
-            <div class="insights-strip stagger-2" id="insights-strip">
-                <button type="button" class="insight-pill" id="insight-top-category" title="Tap to filter by top category">
-                    <span class="insight-label">Top Category</span>
-                    <span class="insight-value" id="insight-top-cat-val">—</span>
-                </button>
-                <button type="button" class="insight-pill" id="insight-daily-avg" title="Daily average vs last month">
-                    <div class="insight-top-row">
-                        <span class="insight-label">Daily Avg</span>
-                        <span id="insight-daily-avg-badge" class="trend-badge insight-delta neutral">—</span>
-                    </div>
-                    <span class="insight-value" id="insight-daily-avg-val">₹0</span>
-                    <span class="insight-sub" id="insight-daily-avg-sub"></span>
-                </button>
             </div>
 
             <div class="glass-card chart-card stagger-3">
@@ -541,7 +515,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore-compat.js"></script>
 
-    <script src="app.js?v=51"></script>
+    <script src="app.js?v=54"></script>
 
     <!-- PWA Service Worker Registration -->
     <script>

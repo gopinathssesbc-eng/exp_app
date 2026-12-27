@@ -164,17 +164,9 @@ const monthlySummaryCard = document.getElementById('monthly-summary-card');
 const totalMonthlySummaryCard = document.getElementById('total-monthly-summary-card');
 const emiSummaryCard = document.getElementById('emi-summary-card');
 const savingsSummaryCard = document.getElementById('savings-summary-card');
-const dashboardTypeTabs = document.getElementById('dashboard-type-tabs');
 const monthlyTrendBadge = document.getElementById('monthly-trend-badge');
 const monthlyMetaEl = document.getElementById('monthly-meta');
 const totalMonthlyMetaEl = document.getElementById('total-monthly-meta');
-
-const insightTopCatBtn = document.getElementById('insight-top-category');
-const insightTopCatVal = document.getElementById('insight-top-cat-val');
-const insightDailyAvgBtn = document.getElementById('insight-daily-avg');
-const insightDailyAvgVal = document.getElementById('insight-daily-avg-val');
-const insightDailyAvgBadge = document.getElementById('insight-daily-avg-badge');
-const insightDailyAvgSub = document.getElementById('insight-daily-avg-sub');
 
 const trendCardTitle = document.getElementById('trend-card-title');
 const trendCardHint = document.getElementById('trend-card-hint');
@@ -801,11 +793,6 @@ if (refreshBtn) {
 }
 
 const updateDashboardTypeUI = () => {
-    if (dashboardTypeTabs) {
-        dashboardTypeTabs.querySelectorAll('[data-dashboard-type]').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.dashboardType === dashboardTypeFilter);
-        });
-    }
     if (emiSummaryCard) {
         emiSummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'EMI');
     }
@@ -959,7 +946,6 @@ const updateDashboard = () => {
     }
 
     populateBreakdownMonths();
-    updateInsightsStrip();
     updateBreakdownChart();
     updateTrendChart();
     updateRecentList();
@@ -975,92 +961,6 @@ const getSelectedMonthYear = () => {
     return { year: selYear, month: selMonth, ym: selectedYM };
 };
 
-const updateInsightsStrip = () => {
-    const { year, month } = getSelectedMonthYear();
-    const prevDate = new Date(year, month - 2, 1);
-    const prevYear = prevDate.getFullYear();
-    const prevMonth = prevDate.getMonth() + 1;
-    const prevMonthName = prevDate.toLocaleDateString('en-IN', { month: 'short' });
-
-    const catTotals = {};
-    let monthSum = 0;
-    let prevMonthSum = 0;
-
-    const insightSource = (dashboardTypeFilter === 'EMI' || dashboardTypeFilter === 'Savings')
-        ? getDashboardEntries()
-        : expenses.filter(exp => getEntryType(exp) === 'Expense');
-
-    insightSource.forEach(exp => {
-        const expDate = new Date(exp.Date);
-        if (isNaN(expDate.getTime())) return;
-        const amount = parseFloat(exp.Amount) || 0;
-        const eYear = expDate.getFullYear();
-        const eMonth = expDate.getMonth() + 1;
-
-        if (eYear === year && eMonth === month) {
-            const cat = exp.Category || 'Other';
-            catTotals[cat] = (catTotals[cat] || 0) + amount;
-            monthSum += amount;
-        } else if (eYear === prevYear && eMonth === prevMonth) {
-            prevMonthSum += amount;
-        }
-    });
-
-    const topCat = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0];
-
-    const now = new Date();
-    const isCurrentMonth = (year === now.getFullYear() && month === (now.getMonth() + 1));
-    const daysDivisor = isCurrentMonth ? Math.max(1, now.getDate()) : new Date(year, month, 0).getDate();
-    const dailyAvg = monthSum / daysDivisor;
-
-    const prevDaysInMonth = new Date(prevYear, prevMonth, 0).getDate();
-    const prevDailyAvg = prevMonthSum / prevDaysInMonth;
-
-    if (insightTopCatVal) {
-        insightTopCatVal.innerText = topCat ? `${topCat[0]} (${formatCompactCurrency(topCat[1])})` : '—';
-        insightTopCatBtn.dataset.filterValue = topCat ? topCat[0] : '';
-    }
-    if (insightDailyAvgVal) {
-        insightDailyAvgVal.innerText = formatCurrency(dailyAvg);
-    }
-    if (insightDailyAvgBadge) {
-        insightDailyAvgBadge.className = 'trend-badge insight-delta';
-        if (prevDailyAvg > 0) {
-            const diffPct = ((dailyAvg - prevDailyAvg) / prevDailyAvg) * 100;
-            const rounded = Math.abs(diffPct).toFixed(0);
-            if (diffPct > 1) {
-                insightDailyAvgBadge.classList.add('up');
-                insightDailyAvgBadge.innerText = `▲ ${rounded}%`;
-                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Up ${rounded}% vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
-            } else if (diffPct < -1) {
-                insightDailyAvgBadge.classList.add('down');
-                insightDailyAvgBadge.innerText = `▼ ${rounded}%`;
-                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Down ${rounded}% vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
-            } else {
-                insightDailyAvgBadge.classList.add('neutral');
-                insightDailyAvgBadge.innerText = '≈ 0%';
-                if (insightDailyAvgBtn) insightDailyAvgBtn.title = `Flat vs ${prevMonthName} daily avg (${formatCurrency(prevDailyAvg)}/day)`;
-            }
-            if (insightDailyAvgSub) {
-                insightDailyAvgSub.innerText = `vs ${formatCompactCurrency(prevDailyAvg)}/d (${prevMonthName})`;
-            }
-        } else {
-            insightDailyAvgBadge.classList.add('neutral');
-            insightDailyAvgBadge.innerText = '—';
-            if (insightDailyAvgSub) insightDailyAvgSub.innerText = '';
-            if (insightDailyAvgBtn) insightDailyAvgBtn.title = 'Daily average this month';
-        }
-    }
-    syncInsightPillsState();
-};
-
-const syncInsightPillsState = () => {
-    if (insightTopCatBtn) {
-        const isCatActive = activeFilter && activeFilter.type === 'category' && activeFilter.value === insightTopCatBtn.dataset.filterValue;
-        insightTopCatBtn.classList.toggle('active', !!isCatActive);
-    }
-};
-
 const setExpenseFilter = (filterObj) => {
     if (
         activeFilter &&
@@ -1073,35 +973,13 @@ const setExpenseFilter = (filterObj) => {
     } else {
         activeFilter = filterObj;
     }
-    syncInsightPillsState();
     updateBreakdownChart();
     updateRecentList();
 };
 
-if (insightTopCatBtn) {
-    insightTopCatBtn.addEventListener('click', () => {
-        const val = insightTopCatBtn.dataset.filterValue;
-        if (!val) return;
-        const { ym } = getSelectedMonthYear();
-        setExpenseFilter({ type: 'category', value: val, monthYM: ym, label: `Category: ${val}` });
-    });
-}
-
-if (insightDailyAvgBtn) {
-    insightDailyAvgBtn.addEventListener('click', () => {
-        trendMode = 'daily';
-        document.querySelectorAll('[data-trend-mode]').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.trendMode === 'daily');
-        });
-        updateTrendChart();
-        trendChartCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-}
-
 if (clearFilterBtn) {
     clearFilterBtn.addEventListener('click', () => {
         activeFilter = null;
-        syncInsightPillsState();
         updateBreakdownChart();
         updateRecentList();
     });
@@ -1124,11 +1002,8 @@ if (totalMonthlySummaryCard) {
 const applyDashboardTypeFilter = (type) => {
     dashboardTypeFilter = type;
     activeFilter = null;
-    syncInsightPillsState();
     updateDashboardTypeUI();
-    updateInsightsStrip();
     updateBreakdownChart();
-    updateTrendChart();
     updateRecentList();
 };
 
@@ -1143,16 +1018,6 @@ if (emiSummaryCard) {
 
 if (savingsSummaryCard) {
     savingsSummaryCard.addEventListener('click', () => toggleDashboardTypeFilter('Savings'));
-}
-
-if (dashboardTypeTabs) {
-    dashboardTypeTabs.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-dashboard-type]');
-        if (!btn) return;
-        const type = btn.dataset.dashboardType;
-        if (!type || type === dashboardTypeFilter) return;
-        applyDashboardTypeFilter(type);
-    });
 }
 
 const populateBreakdownMonths = () => {
@@ -1216,7 +1081,6 @@ const updateBreakdownChart = () => {
 
 breakdownMonthSelector.addEventListener('change', () => {
     activeFilter = null;
-    updateInsightsStrip();
     updateBreakdownChart();
     if (trendMode === 'daily') {
         updateTrendChart();
@@ -1625,29 +1489,34 @@ const updateTrendChart = () => {
     }
 
     const ctx = trendChartCanvas.getContext('2d');
-    const barGradient = ctx.createLinearGradient(0, 0, 0, 240);
-    barGradient.addColorStop(0, 'rgba(99, 102, 241, 0.92)');
-    barGradient.addColorStop(1, 'rgba(99, 102, 241, 0.25)');
+    const expenseGradient = ctx.createLinearGradient(0, 0, 0, 240);
+    expenseGradient.addColorStop(0, 'rgba(99, 102, 241, 0.92)');
+    expenseGradient.addColorStop(1, 'rgba(99, 102, 241, 0.45)');
 
     if (trendMode === 'daily') {
         const { year, month, ym } = getSelectedMonthYear();
         const daysInMonth = new Date(year, month, 0).getDate();
         const monthName = new Date(year, month - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
         if (trendCardTitle) {
-            trendCardTitle.innerText = dashboardTypeFilter === 'All'
-                ? `Daily Pulse (${monthName})`
-                : `Daily Pulse (${monthName}) • ${dashboardTypeFilter}`;
+            trendCardTitle.innerText = `Daily Total (${monthName})`;
         }
         if (trendCardHint) trendCardHint.innerText = 'Tap a day bar to filter entries';
 
-        const dailyTotals = Array(daysInMonth).fill(0);
-        getDashboardEntries().forEach(exp => {
+        const dailyExpense = Array(daysInMonth).fill(0);
+        const dailyEmi = Array(daysInMonth).fill(0);
+        const dailyInvestment = Array(daysInMonth).fill(0);
+
+        expenses.forEach(exp => {
             const d = new Date(exp.Date);
             if (isNaN(d.getTime())) return;
             if (d.getFullYear() === year && (d.getMonth() + 1) === month) {
                 const dayIdx = d.getDate() - 1;
                 if (dayIdx >= 0 && dayIdx < daysInMonth) {
-                    dailyTotals[dayIdx] += (parseFloat(exp.Amount) || 0);
+                    const amt = parseFloat(exp.Amount) || 0;
+                    const type = getEntryType(exp);
+                    if (type === 'EMI') dailyEmi[dayIdx] += amt;
+                    else if (type === 'Savings') dailyInvestment[dayIdx] += amt;
+                    else dailyExpense[dayIdx] += amt;
                 }
             }
         });
@@ -1657,36 +1526,67 @@ const updateTrendChart = () => {
             type: 'bar',
             data: {
                 labels: dayLabels,
-                datasets: [{
-                    label: 'Daily Spend',
-                    data: dailyTotals,
-                    backgroundColor: barGradient,
-                    borderColor: '#818cf8',
-                    borderWidth: 1,
-                    borderRadius: 4
-                }]
+                datasets: [
+                    {
+                        label: 'Expense',
+                        data: dailyExpense,
+                        backgroundColor: expenseGradient,
+                        borderColor: '#818cf8',
+                        borderWidth: 1,
+                        borderRadius: 3,
+                        stack: 'dailyStack'
+                    },
+                    {
+                        label: 'EMI',
+                        data: dailyEmi,
+                        backgroundColor: 'rgba(245, 158, 11, 0.88)',
+                        borderColor: '#fbbf24',
+                        borderWidth: 1,
+                        borderRadius: 3,
+                        stack: 'dailyStack'
+                    },
+                    {
+                        label: 'Investment',
+                        data: dailyInvestment,
+                        backgroundColor: 'rgba(16, 185, 129, 0.88)',
+                        borderColor: '#34d399',
+                        borderWidth: 1,
+                        borderRadius: 3,
+                        stack: 'dailyStack'
+                    }
+                ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: { duration: 420 },
+                interaction: { mode: 'index', intersect: false },
                 scales: {
                     y: {
+                        stacked: true,
                         beginAtZero: true,
                         grid: { color: 'rgba(255, 255, 255, 0.08)' },
                         ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
                     },
                     x: {
+                        stacked: true,
                         grid: { display: false },
                         ticks: { color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }
                     }
                 },
                 plugins: {
-                    legend: { display: false },
+                    legend: {
+                        position: 'top',
+                        labels: { color: '#cbd5e1', font: { family: 'Inter', size: 11 }, usePointStyle: true }
+                    },
                     tooltip: {
                         callbacks: {
                             title: (items) => `${monthName} • Day ${items[0].label}`,
-                            label: (c) => ` ${formatCurrency(c.parsed.y)}`
+                            label: (c) => ` ${c.dataset.label}: ${formatCurrency(c.parsed.y)}`,
+                            footer: (items) => {
+                                const sum = items.reduce((acc, item) => acc + (item.parsed.y || 0), 0);
+                                return `Total: ${formatCurrency(sum)}`;
+                            }
                         }
                     }
                 },
@@ -1702,10 +1602,9 @@ const updateTrendChart = () => {
     }
 
     if (trendCardTitle) {
-        const typeTitle = dashboardTypeFilter === 'All' ? 'Last 6 Months Trend' : `Last 6 Months (${dashboardTypeFilter})`;
-        trendCardTitle.innerText = typeTitle;
+        trendCardTitle.innerText = 'Last 6 Months Total Expense';
     }
-    if (trendCardHint) trendCardHint.innerText = 'Tap a bar for account split';
+    if (trendCardHint) trendCardHint.innerText = 'Expense + EMI + Investment • Tap a bar for account split';
 
     // Generate last 6 months labels
     const labels = [];
@@ -1715,18 +1614,25 @@ const updateTrendChart = () => {
     for (let i = 5; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         labels.push(d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }));
-        monthlyData.push({ month: d.getMonth(), year: d.getFullYear(), total: 0 });
+        monthlyData.push({ month: d.getMonth(), year: d.getFullYear(), expense: 0, emi: 0, investment: 0 });
     }
     
-    getDashboardEntries().forEach(exp => {
+    expenses.forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
         const amount = parseFloat(exp.Amount) || 0;
         const target = monthlyData.find(m => m.month === expDate.getMonth() && m.year === expDate.getFullYear());
-        if (target) target.total += amount;
+        if (!target) return;
+        const type = getEntryType(exp);
+        if (type === 'EMI') target.emi += amount;
+        else if (type === 'Savings') target.investment += amount;
+        else target.expense += amount;
     });
     
-    const data = monthlyData.map(m => m.total);
+    const expenseData = monthlyData.map(m => m.expense);
+    const emiData = monthlyData.map(m => m.emi);
+    const investmentData = monthlyData.map(m => m.investment);
+    const totalData = monthlyData.map(m => m.expense + m.emi + m.investment);
     
     trendChartInstance = new Chart(trendChartCanvas, {
         type: 'bar',
@@ -1735,27 +1641,53 @@ const updateTrendChart = () => {
             datasets: [
                 {
                     type: 'line',
-                    label: 'Trend',
-                    data: data,
-                    borderColor: '#10b981',
-                    backgroundColor: '#10b981',
+                    label: 'Total',
+                    data: totalData,
+                    borderColor: '#38bdf8',
+                    backgroundColor: '#38bdf8',
                     borderWidth: 2.5,
                     pointRadius: 4,
                     pointHoverRadius: 7,
-                    pointBackgroundColor: '#10b981',
+                    pointBackgroundColor: '#38bdf8',
                     pointBorderColor: '#090b12',
                     pointBorderWidth: 2,
                     tension: 0.35,
-                    fill: false
+                    fill: false,
+                    stack: 'trendLine',
+                    order: 0
                 },
                 {
                     type: 'bar',
-                    label: dashboardTypeFilter === 'All' ? 'All Entries' : dashboardTypeFilter,
-                    data: data,
-                    backgroundColor: barGradient,
+                    label: 'Expense',
+                    data: expenseData,
+                    backgroundColor: expenseGradient,
                     borderColor: '#818cf8',
                     borderWidth: 1,
-                    borderRadius: 6
+                    borderRadius: 4,
+                    stack: 'monthlyStack',
+                    order: 1
+                },
+                {
+                    type: 'bar',
+                    label: 'EMI',
+                    data: emiData,
+                    backgroundColor: 'rgba(245, 158, 11, 0.88)',
+                    borderColor: '#fbbf24',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    stack: 'monthlyStack',
+                    order: 2
+                },
+                {
+                    type: 'bar',
+                    label: 'Investment',
+                    data: investmentData,
+                    backgroundColor: 'rgba(16, 185, 129, 0.88)',
+                    borderColor: '#34d399',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    stack: 'monthlyStack',
+                    order: 3
                 }
             ]
         },
@@ -1763,13 +1695,16 @@ const updateTrendChart = () => {
             responsive: true,
             maintainAspectRatio: false,
             animation: { duration: 500, easing: 'easeOutQuart' },
+            interaction: { mode: 'index', intersect: false },
             scales: {
                 y: {
+                    stacked: true,
                     beginAtZero: true,
                     grid: { color: 'rgba(255, 255, 255, 0.08)' },
                     ticks: { color: '#94a3b8', callback: (v) => formatCompactCurrency(v) }
                 },
                 x: {
+                    stacked: true,
                     grid: { display: false },
                     ticks: { color: '#cbd5e1' }
                 }
@@ -1796,21 +1731,18 @@ const updateTrendChart = () => {
         plugins: [{
             id: 'barTotal',
             afterDatasetsDraw: (chart) => {
-                const { ctx } = chart;
+                const { ctx, scales } = chart;
+                if (!scales || !scales.x || !scales.y) return;
                 ctx.save();
                 ctx.font = '600 10.5px Inter, sans-serif';
                 ctx.fillStyle = '#e2e8f0';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'bottom';
-                chart.data.datasets.forEach((dataset, i) => {
-                    if (dataset.type === 'bar') {
-                        const meta = chart.getDatasetMeta(i);
-                        meta.data.forEach((bar, index) => {
-                            const value = dataset.data[index];
-                            if (value > 0) {
-                                ctx.fillText(formatCompactCurrency(value), bar.x, bar.y - 6);
-                            }
-                        });
+                totalData.forEach((total, index) => {
+                    if (total > 0) {
+                        const xPos = scales.x.getPixelForValue(index);
+                        const yPos = scales.y.getPixelForValue(total);
+                        ctx.fillText(formatCompactCurrency(total), xPos, yPos - 6);
                     }
                 });
                 ctx.restore();
