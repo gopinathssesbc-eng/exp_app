@@ -1723,6 +1723,12 @@ body.vault-reordering * {
     letter-spacing: 0.3px;
 }
 
+.entry-type-pill.expense {
+    background: rgba(99, 102, 241, 0.2);
+    color: #a5b4fc;
+    border: 1px solid rgba(129, 140, 248, 0.38);
+}
+
 .entry-type-pill.emi {
     background: rgba(245, 158, 11, 0.18);
     color: #fcd34d;
@@ -1743,8 +1749,7 @@ body.vault-reordering * {
     border: 1px solid rgba(129, 140, 248, 0.25);
 }
 
-.recurring-options-box.hidden,
-#recurring-months-wrap.hidden {
+.recurring-options-box.hidden {
     display: none;
 }
 

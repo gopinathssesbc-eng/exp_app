@@ -164,6 +164,8 @@ const totalMonthlySummaryCard = document.getElementById('total-monthly-summary-c
 const emiSummaryCard = document.getElementById('emi-summary-card');
 const savingsSummaryCard = document.getElementById('savings-summary-card');
 const monthlyTrendBadge = document.getElementById('monthly-trend-badge');
+const emiShareBadge = document.getElementById('emi-share-badge');
+const savingsShareBadge = document.getElementById('savings-share-badge');
 const monthlyMetaEl = document.getElementById('monthly-meta');
 const totalMonthlyMetaEl = document.getElementById('total-monthly-meta');
 
@@ -203,8 +205,6 @@ const expAmountInput = document.getElementById('exp-amount');
 const quickAmountsEl = document.getElementById('quick-amounts');
 const recurringOptionsBox = document.getElementById('recurring-options-box');
 const expRecurringToggle = document.getElementById('exp-recurring-toggle');
-const recurringMonthsWrap = document.getElementById('recurring-months-wrap');
-const expTotalMonthsInput = document.getElementById('exp-total-months');
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingText = document.getElementById('loading-text');
@@ -814,7 +814,6 @@ const updateDashboard = () => {
     const prevYear = prevDate.getFullYear();
 
     let monthlyTotal = 0;
-    let prevMonthTotal = 0;
     let prevAllMonthlyTotal = 0;
     let monthlyCount = 0;
 
@@ -859,9 +858,6 @@ const updateDashboard = () => {
         if (isCurrentMonth) {
             monthlyTotal += amount;
             monthlyCount++;
-        }
-        if (isPrevMonth) {
-            prevMonthTotal += amount;
         }
     });
 
@@ -914,31 +910,17 @@ const updateDashboard = () => {
         }
     }
 
-    if (monthlyTrendBadge) {
-        monthlyTrendBadge.className = 'trend-badge';
-        if (prevMonthTotal > 0) {
-            const diffPct = ((monthlyTotal - prevMonthTotal) / prevMonthTotal) * 100;
-            const rounded = Math.abs(diffPct).toFixed(0);
-            if (diffPct > 2) {
-                monthlyTrendBadge.classList.add('up');
-                monthlyTrendBadge.innerText = `▲ ${rounded}%`;
-                monthlyTrendBadge.title = `Up ${rounded}% vs last month (${formatCurrency(prevMonthTotal)})`;
-            } else if (diffPct < -2) {
-                monthlyTrendBadge.classList.add('down');
-                monthlyTrendBadge.innerText = `▼ ${rounded}%`;
-                monthlyTrendBadge.title = `Down ${rounded}% vs last month (${formatCurrency(prevMonthTotal)})`;
-            } else {
-                monthlyTrendBadge.classList.add('neutral');
-                monthlyTrendBadge.innerText = '≈ Flat';
-            }
-        } else if (monthlyTotal > 0) {
-            monthlyTrendBadge.classList.add('accent');
-            monthlyTrendBadge.innerText = 'Active';
-        } else {
-            monthlyTrendBadge.classList.add('neutral');
-            monthlyTrendBadge.innerText = '—';
-        }
-    }
+    const updateCategoryShareBadge = (badgeEl, part, baseClass) => {
+        if (!badgeEl) return;
+        const pctText = totalMonthlySpending > 0 ? `${Math.round((part / totalMonthlySpending) * 100)}%` : '0%';
+        badgeEl.className = baseClass;
+        badgeEl.innerText = pctText;
+        badgeEl.title = `${pctText} of Total Monthly Expense (${formatCurrency(totalMonthlySpending)})`;
+    };
+
+    updateCategoryShareBadge(monthlyTrendBadge, monthlyTotal, totalMonthlySpending > 0 ? 'trend-badge accent' : 'trend-badge neutral');
+    updateCategoryShareBadge(emiShareBadge, emiMonthlyTotal, 'trend-badge emi-badge');
+    updateCategoryShareBadge(savingsShareBadge, savingsMonthlyTotal, 'trend-badge savings-badge');
 
     populateBreakdownMonths();
     updateBreakdownChart();
@@ -2042,12 +2024,10 @@ const setAddModalEntryType = (entryType, isEditMode = !!editingRowIndex) => {
     populateDropdowns(currentEntryType);
 
     if (recurringOptionsBox) {
-        const showRecurring = !isEditMode && (currentEntryType === 'EMI' || currentEntryType === 'Savings');
+        const showRecurring = !isEditMode;
         recurringOptionsBox.classList.toggle('hidden', !showRecurring);
         if (!showRecurring && expRecurringToggle) {
             expRecurringToggle.checked = false;
-            if (recurringMonthsWrap) recurringMonthsWrap.classList.add('hidden');
-            if (expTotalMonthsInput) expTotalMonthsInput.value = '';
         }
     }
 };
@@ -2057,14 +2037,6 @@ if (entryTypeSelector) {
         btn.addEventListener('click', () => {
             setAddModalEntryType(btn.dataset.entryType);
         });
-    });
-}
-
-if (expRecurringToggle) {
-    expRecurringToggle.addEventListener('change', () => {
-        if (recurringMonthsWrap) {
-            recurringMonthsWrap.classList.toggle('hidden', !expRecurringToggle.checked);
-        }
     });
 }
 
@@ -2137,10 +2109,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
     const category = document.getElementById('exp-category').value;
     const desc = document.getElementById('exp-desc').value;
     const entryType = currentEntryType || 'Expense';
-    const isRecurring = !editingRowIndex && expRecurringToggle && expRecurringToggle.checked && (entryType === 'EMI' || entryType === 'Savings');
-    const totalMonthsVal = (isRecurring && expTotalMonthsInput && expTotalMonthsInput.value)
-        ? Math.max(1, parseInt(expTotalMonthsInput.value, 10))
-        : null;
+    const isRecurring = !editingRowIndex && expRecurringToggle && expRecurringToggle.checked;
     
     const isEdit = !!editingRowIndex;
     showLoading(isEdit ? "Updating..." : "Adding...");
@@ -2190,10 +2159,10 @@ addExpenseForm.addEventListener('submit', async (e) => {
                     Category: category,
                     Description: desc,
                     dayOfMonth: Math.min(31, Math.max(1, dayPart || 1)),
-                    totalMonths: totalMonthsVal,
+                    totalMonths: null,
                     monthsLogged: 1,
                     lastLoggedYM: loggedYM,
-                    active: totalMonthsVal === 1 ? false : true,
+                    active: true,
                     createdAt: firebase.firestore.FieldValue.serverTimestamp()
                 };
                 const tplRef = await db.collection("recurring").add(tplPayload);
@@ -2361,7 +2330,7 @@ const renderRecurringList = () => {
     if (!manageRecurringList) return;
     manageRecurringList.innerHTML = '';
     if (!recurringTemplates || recurringTemplates.length === 0) {
-        manageRecurringList.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1rem;'>No recurring EMIs or SIPs set up yet. Enable 'Repeat monthly' when adding an EMI or Savings.</p>";
+        manageRecurringList.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1rem;'>No recurring schedules set up yet. Enable 'Repeat monthly' when adding an Expense, EMI, or Savings.</p>";
         return;
     }
 
@@ -2369,6 +2338,7 @@ const renderRecurringList = () => {
         const div = document.createElement('div');
         div.className = 'setting-item';
         const type = getEntryType(tpl);
+        const pillClass = type === 'EMI' ? 'emi' : (type === 'Savings' ? 'savings' : 'expense');
         const progress = tpl.totalMonths
             ? `${tpl.monthsLogged || 0}/${tpl.totalMonths} months`
             : `${tpl.monthsLogged || 0} logged • Ongoing`;
@@ -2376,7 +2346,7 @@ const renderRecurringList = () => {
         div.innerHTML = `
             <div style="min-width: 0; padding-right: 0.75rem;">
                 <div style="font-weight: 600; color: var(--text-main); font-size: 0.92rem;">
-                    ${escapeHtml(tpl.Description || tpl.Category)} <span class="entry-type-pill ${type === 'EMI' ? 'emi' : 'savings'}">${type}</span>
+                    ${escapeHtml(tpl.Description || tpl.Category)} <span class="entry-type-pill ${pillClass}">${type}</span>
                 </div>
                 <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">
                     ${formatCurrency(parseFloat(tpl.Amount) || 0)} • ${escapeHtml(tpl['Paid From'])} • ${statusText} (${progress})
