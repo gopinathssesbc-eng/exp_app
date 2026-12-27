@@ -424,13 +424,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .dashboard-header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 1.5rem;
-    gap: 1rem;
+    align-items: center;
+    margin-bottom: 1.15rem;
+    gap: 0.65rem;
+}
+
+.header-title-group {
+    min-width: 0;
+    flex: 1;
 }
 
 .header-title-group h2 {
-    font-size: 1.55rem;
+    font-size: clamp(1rem, 3.6vw, 1.32rem);
+    line-height: 1.25;
     margin-bottom: 0.15rem;
     background: linear-gradient(135deg, #ffffff 30%, #a5b4fc 100%);
     -webkit-background-clip: text;
@@ -439,8 +445,32 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .header-subtitle {
-    font-size: 0.8rem;
+    font-size: clamp(0.7rem, 2.5vw, 0.8rem);
     color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dashboard-header .header-actions {
+    flex-shrink: 0;
+}
+
+@media (max-width: 440px) {
+    .dashboard-header .header-actions {
+        gap: 0.28rem;
+    }
+    .dashboard-header .nav-switch-btn {
+        height: 32px;
+        padding: 0 0.55rem;
+        font-size: 0.74rem;
+        gap: 0.28rem;
+    }
+    .dashboard-header .header-icon-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+    }
 }
 
 .live-status-pill {
@@ -957,6 +987,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.55rem;
+}
+
+.all-filter-selects.three-cols {
+    grid-template-columns: repeat(3, 1fr);
 }
 
 .all-filter-selects select {
@@ -1620,4 +1654,109 @@ body.vault-reordering * {
 .vault-empty-card {
     text-align: center;
     padding: 2rem 1.25rem;
+}
+
+/* Expense / EMI / Savings Types & Recurring */
+.summary-cards.secondary-kpis {
+    margin-bottom: 0.85rem;
+}
+
+.emi-kpi-card.active-type-card {
+    border-color: rgba(245, 158, 11, 0.7);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);
+}
+
+.savings-kpi-card.active-type-card {
+    border-color: rgba(16, 185, 129, 0.7);
+    box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
+}
+
+.trend-badge.emi-badge {
+    background: rgba(245, 158, 11, 0.16);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.trend-badge.savings-badge {
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.dashboard-type-bar {
+    position: relative;
+    z-index: 2;
+    margin-bottom: 1rem;
+}
+
+.segmented-control.type-filter-control,
+.segmented-control.type-segmented {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+}
+
+.segmented-control.type-segmented {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented-control.type-filter-control .seg-btn,
+.segmented-control.type-segmented .seg-btn {
+    padding: 0.45rem 0.5rem;
+    text-align: center;
+    width: 100%;
+}
+
+.entry-type-pill {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 0.08rem 0.4rem;
+    border-radius: 999px;
+    margin-left: 0.35rem;
+    vertical-align: middle;
+    letter-spacing: 0.3px;
+}
+
+.entry-type-pill.emi {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.entry-type-pill.savings {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.recurring-options-box {
+    padding: 0.75rem 0.85rem;
+    margin-bottom: 0.6rem;
+    border-radius: var(--radius-md);
+    background: rgba(99, 102, 241, 0.08);
+    border: 1px solid rgba(129, 140, 248, 0.25);
+}
+
+.recurring-options-box.hidden,
+#recurring-months-wrap.hidden {
+    display: none;
+}
+
+.recurring-checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.88rem;
+    color: var(--text-main);
+    cursor: pointer;
+    margin: 0;
+}
+
+.recurring-checkbox-row input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--primary);
+    cursor: pointer;
+    flex-shrink: 0;
 }

@@ -1,6 +1,6 @@
 // Expense Manager PWA - Service Worker
 // Cache version: bump this when you update the app
-const CACHE_NAME = 'expense-manager-v45';
+const CACHE_NAME = 'expense-manager-v51';
 
 // Files to cache for offline use
 const STATIC_ASSETS = [
@@ -69,8 +69,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for navigation (index.html) so code updates take effect immediately
-  if (event.request.mode === 'navigate') {
+  // Network-first for navigation and same-origin app files (.html, .js, .css, .json) so updates apply immediately
+  const isSameOriginCode = (
+    url.origin === self.location.origin &&
+    (url.pathname.endsWith('/') || /\.(html|js|css|json)$/i.test(url.pathname))
+  );
+
+  if (event.request.mode === 'navigate' || isSameOriginCode) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
@@ -80,7 +85,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(event.request).then((res) => res || (event.request.mode === 'navigate' ? caches.match('./index.html') : new Response('Offline', { status: 503 }))))
     );
     return;
   }

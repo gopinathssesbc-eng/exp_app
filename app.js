@@ -20,8 +20,19 @@ const ALLOWED_EMAILS = [
 // REPLACE THIS URL WITH YOUR GOOGLE APPS SCRIPT WEB APP URL
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyHUr86vmYWZFi4gBDKkq15wZL1rG4UdLHDNY1gXqBgvjfZec9DSPJpu6FHyFsWLL-L/exec";
 
+const DEFAULT_EMI_CATEGORIES = ['Home Loan', 'Car Loan', 'Personal Loan', 'Bike EMI', 'Credit Card EMI', 'Gadget EMI'];
+const DEFAULT_SAVINGS_CATEGORIES = ['Mutual Fund', 'LIC', 'PPF'];
+
+const getEntryType = (exp) => {
+    const t = exp && exp.Type ? String(exp.Type).trim().toLowerCase() : '';
+    if (t === 'emi') return 'EMI';
+    if (t === 'savings' || t === 'saving') return 'Savings';
+    return 'Expense';
+};
+
 // State
 let expenses = [];
+let recurringTemplates = [];
 let passwords = [];
 let passwordsLoaded = false;
 let userPin = "0488";
@@ -30,6 +41,8 @@ let currentProfile = "Gopi";
 let currentUser = null;
 let activeAuthUid = null;
 let editingRowIndex = null;
+let currentEntryType = 'Expense';
+let dashboardTypeFilter = 'All'; // 'All' | 'Expense' | 'EMI' | 'Savings'
 let editingPasswordId = null;
 let activePasswordOwner = "Gopi";
 let editingPasswordOwner = "Gopi";
@@ -39,7 +52,7 @@ let passwordSaveRevision = 0;
 let chartInstance = null;
 let trendChartInstance = null;
 let breakdownChartInstance = null;
-let appSettings = { paidFrom: [], categories: [] };
+let appSettings = { paidFrom: [], categories: [], emiCategories: [...DEFAULT_EMI_CATEGORIES], savingsCategories: [...DEFAULT_SAVINGS_CATEGORIES] };
 let currentManagingOption = "";
 
 // Interactive Dashboard State
@@ -48,8 +61,15 @@ let breakdownBy = 'category'; // 'category' | 'account'
 let breakdownChartType = 'bar'; // 'bar' | 'doughnut'
 let activeFilter = null; // { type: 'category'|'account'|'day', value: string, monthYM?: string, label?: string }
 let displayedMonthlyTotal = 0;
-let displayedYearlyTotal = 0;
+let displayedTotalMonthly = 0;
+let displayedEmiTotal = 0;
+let displayedSavingsTotal = 0;
 let lastAddedTimestamp = 0;
+
+const getDashboardEntries = () => {
+    if (dashboardTypeFilter === 'All') return expenses;
+    return expenses.filter(exp => getEntryType(exp) === dashboardTypeFilter);
+};
 
 const getCreatedAtMs = (exp) => {
     const ts = exp && exp.createdAt;
@@ -105,7 +125,6 @@ const logoutBtn = document.getElementById('logout-btn');
 const refreshBtn = document.getElementById('refresh-btn');
 const dashboardGreeting = document.getElementById('dashboard-greeting');
 const dashboardDateLabel = document.getElementById('dashboard-date-label');
-const liveStatusText = document.getElementById('live-status-text');
 
 const settingsBtn = document.getElementById('settings-btn');
 const settingsModal = document.getElementById('settings-modal');
@@ -113,7 +132,14 @@ const closeSettingsBtn = document.getElementById('close-settings-btn');
 const optChangePassword = document.getElementById('opt-change-password');
 const optEditPaidFrom = document.getElementById('opt-edit-paid-from');
 const optEditCategory = document.getElementById('opt-edit-category');
+const optEditEmiCategory = document.getElementById('opt-edit-emi-category');
+const optEditSavingsCategory = document.getElementById('opt-edit-savings-category');
+const optManageRecurring = document.getElementById('opt-manage-recurring');
 const optSyncSheets = document.getElementById('opt-sync-sheets');
+
+const manageRecurringModal = document.getElementById('manage-recurring-modal');
+const closeManageRecurringBtn = document.getElementById('close-manage-recurring-btn');
+const manageRecurringList = document.getElementById('manage-recurring-list');
 
 const changePasswordModal = document.getElementById('change-password-modal');
 const closeChangePwdBtn = document.getElementById('close-change-pwd-btn');
@@ -128,12 +154,20 @@ const addOptionForm = document.getElementById('add-option-form');
 const newOptionInput = document.getElementById('new-option-input');
 
 const monthlyTotalEl = document.getElementById('monthly-total');
-const yearlyTotalEl = document.getElementById('yearly-total');
+const totalMonthlyEl = document.getElementById('total-monthly-total');
+const totalMonthlyBadge = document.getElementById('total-monthly-badge');
+const emiMonthlyTotalEl = document.getElementById('emi-monthly-total');
+const emiMonthlyMetaEl = document.getElementById('emi-monthly-meta');
+const savingsMonthlyTotalEl = document.getElementById('savings-monthly-total');
+const savingsMonthlyMetaEl = document.getElementById('savings-monthly-meta');
 const monthlySummaryCard = document.getElementById('monthly-summary-card');
-const yearlySummaryCard = document.getElementById('yearly-summary-card');
+const totalMonthlySummaryCard = document.getElementById('total-monthly-summary-card');
+const emiSummaryCard = document.getElementById('emi-summary-card');
+const savingsSummaryCard = document.getElementById('savings-summary-card');
+const dashboardTypeTabs = document.getElementById('dashboard-type-tabs');
 const monthlyTrendBadge = document.getElementById('monthly-trend-badge');
 const monthlyMetaEl = document.getElementById('monthly-meta');
-const yearlyMetaEl = document.getElementById('yearly-meta');
+const totalMonthlyMetaEl = document.getElementById('total-monthly-meta');
 
 const insightTopCatBtn = document.getElementById('insight-top-category');
 const insightTopCatVal = document.getElementById('insight-top-cat-val');
@@ -147,6 +181,7 @@ const trendCardHint = document.getElementById('trend-card-hint');
 const toggleChartTypeBtn = document.getElementById('toggle-chart-type-btn');
 
 const recentExpensesList = document.getElementById('recent-expenses-list');
+const recentCardTitle = document.getElementById('recent-card-title');
 const recentCountBadge = document.getElementById('recent-count-badge');
 const activeFilterBanner = document.getElementById('active-filter-banner');
 const activeFilterLabel = document.getElementById('active-filter-label');
@@ -161,6 +196,7 @@ const allExpensesModal = document.getElementById('all-expenses-modal');
 const closeAllExpensesBtn = document.getElementById('close-all-expenses-btn');
 const allExpensesList = document.getElementById('all-expenses-list');
 const allSearchInput = document.getElementById('all-search-input');
+const allTypeFilter = document.getElementById('all-type-filter');
 const allMonthFilter = document.getElementById('all-month-filter');
 const allCategoryFilter = document.getElementById('all-category-filter');
 const allFilteredSummary = document.getElementById('all-filtered-summary');
@@ -169,9 +205,15 @@ const fabAdd = document.getElementById('fab-add');
 const addModal = document.getElementById('add-modal');
 const closeModalBtn = document.getElementById('close-modal-btn');
 const addExpenseForm = document.getElementById('add-expense-form');
+const entryTypeSelector = document.getElementById('entry-type-selector');
+const expCategoryLabel = document.getElementById('exp-category-label');
 const expDateInput = document.getElementById('exp-date');
 const expAmountInput = document.getElementById('exp-amount');
 const quickAmountsEl = document.getElementById('quick-amounts');
+const recurringOptionsBox = document.getElementById('recurring-options-box');
+const expRecurringToggle = document.getElementById('exp-recurring-toggle');
+const recurringMonthsWrap = document.getElementById('recurring-months-wrap');
+const expTotalMonthsInput = document.getElementById('exp-total-months');
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingText = document.getElementById('loading-text');
@@ -259,26 +301,26 @@ const animateCurrencyValue = (el, startVal, endVal, duration = 550) => {
 
 const updateHeaderContext = () => {
     const now = new Date();
-    const hour = now.getHours();
-    let greeting = 'Good evening';
-    if (hour < 12) greeting = 'Good morning';
-    else if (hour < 17) greeting = 'Good afternoon';
 
     if (dashboardGreeting) {
-        const displayUser = currentUser && currentUser.email
-            ? (currentUser.email.toLowerCase().includes('nishmitha') ? 'Nishmitha' : 'Gopi')
-            : currentProfile;
-        dashboardGreeting.innerText = `${greeting}, ${displayUser}`;
+        dashboardGreeting.innerText = 'Welcome to ಖರ್ಚು ವೆಚ್ಚ';
     }
     if (dashboardDateLabel) {
-        dashboardDateLabel.innerText = now.toLocaleDateString('en-IN', {
+        const dateStr = now.toLocaleDateString('en-IN', {
             weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
         });
-    }
-    if (liveStatusText) {
-        liveStatusText.innerText = `${expenses.length} synced`;
+        const timeStr = now.toLocaleTimeString('en-IN', {
+            hour: 'numeric', minute: '2-digit', hour12: true
+        });
+        dashboardDateLabel.innerText = `${dateStr} • ${timeStr}`;
     }
 };
+
+setInterval(() => {
+    if (dashboardView && dashboardView.classList.contains('active-view')) {
+        updateHeaderContext();
+    }
+}, 30000);
 
 let loadingTimeout;
 const showLoading = (text = "Loading...") => {
@@ -403,6 +445,106 @@ const syncToGoogleSheets = async (pinOverride = null) => {
     }
 };
 
+const ensureCategoryDefaults = (settings) => {
+    const normalized = settings ? { ...settings } : {};
+    normalized.paidFrom = Array.isArray(normalized.paidFrom) ? normalized.paidFrom : [];
+    normalized.categories = Array.isArray(normalized.categories) ? normalized.categories : [];
+    normalized.emiCategories = Array.isArray(normalized.emiCategories) && normalized.emiCategories.length > 0
+        ? normalized.emiCategories
+        : [...DEFAULT_EMI_CATEGORIES];
+    normalized.savingsCategories = Array.isArray(normalized.savingsCategories) && normalized.savingsCategories.length > 0
+        ? normalized.savingsCategories
+        : [...DEFAULT_SAVINGS_CATEGORIES];
+    return normalized;
+};
+
+const getCategoriesForType = (entryType) => {
+    if (entryType === 'EMI') return appSettings.emiCategories || DEFAULT_EMI_CATEGORIES;
+    if (entryType === 'Savings') return appSettings.savingsCategories || DEFAULT_SAVINGS_CATEGORIES;
+    return appSettings.categories || [];
+};
+
+const processDueRecurringTemplates = async () => {
+    if (!recurringTemplates || recurringTemplates.length === 0) return false;
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const currentYM = `${year}-${String(month).padStart(2, '0')}`;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const todayDay = now.getDate();
+
+    const batch = db.batch();
+    const addedEntries = [];
+    let hasWrites = false;
+
+    recurringTemplates.forEach((tpl) => {
+        if (tpl.active === false) return;
+        if (tpl.lastLoggedYM === currentYM) return;
+
+        const targetDay = Math.min(Math.max(1, Number(tpl.dayOfMonth) || 1), daysInMonth);
+        if (todayDay < targetDay) return;
+
+        const totalMonths = tpl.totalMonths ? Number(tpl.totalMonths) : null;
+        const currentLogged = Number(tpl.monthsLogged) || 0;
+        if (totalMonths && currentLogged >= totalMonths) {
+            batch.update(db.collection("recurring").doc(tpl.id), { active: false });
+            tpl.active = false;
+            hasWrites = true;
+            return;
+        }
+
+        const dateStr = `${currentYM}-${String(targetDay).padStart(2, '0')}`;
+        const expRef = db.collection("expenses").doc();
+        const entryType = getEntryType(tpl);
+        const amount = parseFloat(tpl.Amount) || 0;
+        const newExpense = {
+            profile: currentProfile,
+            Type: entryType,
+            Date: dateStr,
+            Amount: amount,
+            'Paid From': tpl['Paid From'] || '',
+            Category: tpl.Category || '',
+            Description: tpl.Description || '',
+            recurringId: tpl.id,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        batch.set(expRef, newExpense);
+
+        const nextLogged = currentLogged + 1;
+        const stillActive = !(totalMonths && nextLogged >= totalMonths);
+        batch.update(db.collection("recurring").doc(tpl.id), {
+            lastLoggedYM: currentYM,
+            monthsLogged: nextLogged,
+            active: stillActive
+        });
+
+        tpl.lastLoggedYM = currentYM;
+        tpl.monthsLogged = nextLogged;
+        tpl.active = stillActive;
+
+        const addedAtMs = Math.max(Date.now(), lastAddedTimestamp + 1);
+        lastAddedTimestamp = addedAtMs;
+        addedEntries.push({
+            id: expRef.id,
+            ...newExpense,
+            createdAt: addedAtMs
+        });
+        hasWrites = true;
+    });
+
+    if (!hasWrites) return false;
+    await batch.commit();
+
+    if (addedEntries.length > 0) {
+        expenses.push(...addedEntries);
+        sortExpensesByAddedOrder(expenses);
+        showToast(`Auto-logged ${addedEntries.length} recurring ${addedEntries.length === 1 ? 'entry' : 'entries'}`);
+        return true;
+    }
+    return false;
+};
+
 const fetchDataInBackground = async (pin) => {
     try {
         let snapshot = await db.collection("expenses").where("profile", "==", currentProfile).get();
@@ -416,11 +558,11 @@ const fetchDataInBackground = async (pin) => {
                 const batch = db.batch();
                 result.data.forEach(exp => {
                     const docRef = db.collection("expenses").doc();
-                    batch.set(docRef, { ...exp, profile: currentProfile });
+                    batch.set(docRef, { ...exp, Type: getEntryType(exp), profile: currentProfile });
                 });
                 
                 const settingsRef = db.collection("settings").doc(currentProfile);
-                batch.set(settingsRef, result.settings || { paidFrom: [], categories: [] });
+                batch.set(settingsRef, ensureCategoryDefaults(result.settings || { paidFrom: [], categories: [] }));
                 
                 await batch.commit();
                 console.log("Migration complete!");
@@ -433,10 +575,14 @@ const fetchDataInBackground = async (pin) => {
         sortExpensesByAddedOrder(expenses);
         
         const settingsDoc = await db.collection("settings").doc(currentProfile).get();
-        appSettings = settingsDoc.exists ? settingsDoc.data() : { paidFrom: [], categories: [] };
+        appSettings = ensureCategoryDefaults(settingsDoc.exists ? settingsDoc.data() : { paidFrom: [], categories: [] });
         const resolvedPin = (appSettings && appSettings.pin) ? appSettings.pin : (pin || "0488");
         userPin = resolvedPin;
         vaultPin = resolvedPin;
+
+        const recurringSnap = await db.collection("recurring").where("profile", "==", currentProfile).get();
+        recurringTemplates = recurringSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const autoLogged = await processDueRecurringTemplates();
         
         try {
             localStorage.setItem('appPin', resolvedPin);
@@ -447,6 +593,10 @@ const fetchDataInBackground = async (pin) => {
         if (dashboardView.classList.contains('active-view')) {
             populateDropdowns();
             updateDashboard();
+        }
+
+        if (autoLogged) {
+            syncToGoogleSheets(resolvedPin).catch(err => console.error("Google Sheets sync after recurring log failed:", err));
         }
 
         await fetchPasswordsInBackground();
@@ -552,9 +702,11 @@ if (document.readyState === 'loading') {
     initAuthSession();
 }
 
-const populateDropdowns = () => {
+const populateDropdowns = (entryType = currentEntryType) => {
     const expAccount = document.getElementById('exp-account');
     const expCategory = document.getElementById('exp-category');
+    const prevAcc = expAccount ? expAccount.value : '';
+    const prevCat = expCategory ? expCategory.value : '';
     
     expAccount.innerHTML = '<option value="" disabled selected>Select account</option>';
     expCategory.innerHTML = '<option value="" disabled selected>Select category</option>';
@@ -568,13 +720,19 @@ const populateDropdowns = () => {
         });
     }
     
-    if (appSettings.categories) {
-        appSettings.categories.forEach(opt => {
-            const option = document.createElement('option');
-            option.value = opt;
-            option.innerText = opt;
-            expCategory.appendChild(option);
-        });
+    const categoryList = getCategoriesForType(entryType);
+    categoryList.forEach(opt => {
+        const option = document.createElement('option');
+        option.value = opt;
+        option.innerText = opt;
+        expCategory.appendChild(option);
+    });
+
+    if (prevAcc && appSettings.paidFrom && appSettings.paidFrom.includes(prevAcc)) {
+        expAccount.value = prevAcc;
+    }
+    if (prevCat && categoryList.includes(prevCat)) {
+        expCategory.value = prevCat;
     }
 };
 
@@ -586,8 +744,11 @@ const handleLogout = async () => {
     userPin = "0488";
     vaultPin = "0488";
     expenses = [];
+    recurringTemplates = [];
     passwords = [];
     passwordsLoaded = false;
+    dashboardTypeFilter = 'All';
+    currentEntryType = 'Expense';
     editingPasswordId = null;
     activePasswordOwner = "Gopi";
     editingPasswordOwner = "Gopi";
@@ -599,7 +760,9 @@ const handleLogout = async () => {
     clearTimeout(passwordAutoSaveTimer);
     activeFilter = null;
     displayedMonthlyTotal = 0;
-    displayedYearlyTotal = 0;
+    displayedTotalMonthly = 0;
+    displayedEmiTotal = 0;
+    displayedSavingsTotal = 0;
     if (passwordSearchInput) passwordSearchInput.value = "";
     if (passwordsListEl) passwordsListEl.innerHTML = "";
     localStorage.removeItem('appPin');
@@ -637,9 +800,29 @@ if (refreshBtn) {
     });
 }
 
+const updateDashboardTypeUI = () => {
+    if (dashboardTypeTabs) {
+        dashboardTypeTabs.querySelectorAll('[data-dashboard-type]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.dashboardType === dashboardTypeFilter);
+        });
+    }
+    if (emiSummaryCard) {
+        emiSummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'EMI');
+    }
+    if (savingsSummaryCard) {
+        savingsSummaryCard.classList.toggle('active-type-card', dashboardTypeFilter === 'Savings');
+    }
+    if (recentCardTitle) {
+        recentCardTitle.innerText = dashboardTypeFilter === 'All'
+            ? 'Recent Activity'
+            : (dashboardTypeFilter === 'EMI' ? 'Recent EMIs' : (dashboardTypeFilter === 'Savings' ? 'Recent Savings' : 'Recent Expenses'));
+    }
+};
+
 // Update Dashboard
 const updateDashboard = () => {
     updateHeaderContext();
+    updateDashboardTypeUI();
 
     const now = new Date();
     const currentMonth = now.getMonth();
@@ -650,38 +833,103 @@ const updateDashboard = () => {
 
     let monthlyTotal = 0;
     let prevMonthTotal = 0;
-    let yearlyTotal = 0;
+    let prevAllMonthlyTotal = 0;
     let monthlyCount = 0;
-    let yearlyCount = 0;
+
+    let emiMonthlyTotal = 0;
+    let emiYearlyTotal = 0;
+    let emiMonthlyCount = 0;
+    let savingsMonthlyTotal = 0;
+    let savingsYearlyTotal = 0;
+    let savingsMonthlyCount = 0;
 
     expenses.forEach(exp => {
         const expDate = new Date(exp.Date);
         const amount = parseFloat(exp.Amount) || 0;
         if (isNaN(expDate.getTime())) return;
 
-        if (expDate.getFullYear() === currentYear) {
-            yearlyTotal += amount;
-            yearlyCount++;
-            if (expDate.getMonth() === currentMonth) {
-                monthlyTotal += amount;
-                monthlyCount++;
-            }
+        const type = getEntryType(exp);
+        const isCurrentYear = expDate.getFullYear() === currentYear;
+        const isCurrentMonth = isCurrentYear && expDate.getMonth() === currentMonth;
+        const isPrevMonth = expDate.getFullYear() === prevYear && expDate.getMonth() === prevMonth;
+
+        if (isPrevMonth) {
+            prevAllMonthlyTotal += amount;
         }
-        if (expDate.getFullYear() === prevYear && expDate.getMonth() === prevMonth) {
+
+        if (type === 'EMI') {
+            if (isCurrentYear) emiYearlyTotal += amount;
+            if (isCurrentMonth) {
+                emiMonthlyTotal += amount;
+                emiMonthlyCount++;
+            }
+            return;
+        }
+        if (type === 'Savings') {
+            if (isCurrentYear) savingsYearlyTotal += amount;
+            if (isCurrentMonth) {
+                savingsMonthlyTotal += amount;
+                savingsMonthlyCount++;
+            }
+            return;
+        }
+
+        if (isCurrentMonth) {
+            monthlyTotal += amount;
+            monthlyCount++;
+        }
+        if (isPrevMonth) {
             prevMonthTotal += amount;
         }
     });
 
+    const totalMonthlySpending = monthlyTotal + emiMonthlyTotal + savingsMonthlyTotal;
+    const totalMonthlyCount = monthlyCount + emiMonthlyCount + savingsMonthlyCount;
+
     animateCurrencyValue(monthlyTotalEl, displayedMonthlyTotal, monthlyTotal);
-    animateCurrencyValue(yearlyTotalEl, displayedYearlyTotal, yearlyTotal);
+    animateCurrencyValue(totalMonthlyEl, displayedTotalMonthly, totalMonthlySpending);
     displayedMonthlyTotal = monthlyTotal;
-    displayedYearlyTotal = yearlyTotal;
+    displayedTotalMonthly = totalMonthlySpending;
+
+    animateCurrencyValue(emiMonthlyTotalEl, displayedEmiTotal, emiMonthlyTotal);
+    animateCurrencyValue(savingsMonthlyTotalEl, displayedSavingsTotal, savingsMonthlyTotal);
+    displayedEmiTotal = emiMonthlyTotal;
+    displayedSavingsTotal = savingsMonthlyTotal;
+
+    if (emiMonthlyMetaEl) {
+        emiMonthlyMetaEl.innerText = `${formatCompactCurrency(emiYearlyTotal)} YTD`;
+    }
+    if (savingsMonthlyMetaEl) {
+        savingsMonthlyMetaEl.innerText = `${formatCompactCurrency(savingsYearlyTotal)} YTD`;
+    }
 
     if (monthlyMetaEl) {
         monthlyMetaEl.innerText = `${monthlyCount} ${monthlyCount === 1 ? 'expense' : 'expenses'} this month`;
     }
-    if (yearlyMetaEl) {
-        yearlyMetaEl.innerText = `${yearlyCount} ${yearlyCount === 1 ? 'expense' : 'expenses'} in ${currentYear}`;
+    if (totalMonthlyMetaEl) {
+        totalMonthlyMetaEl.innerText = `${totalMonthlyCount} ${totalMonthlyCount === 1 ? 'entry' : 'entries'} (Exp+EMI+Sav)`;
+    }
+    if (totalMonthlyBadge) {
+        totalMonthlyBadge.className = 'trend-badge';
+        if (prevAllMonthlyTotal > 0) {
+            const diffPct = ((totalMonthlySpending - prevAllMonthlyTotal) / prevAllMonthlyTotal) * 100;
+            const rounded = Math.abs(diffPct).toFixed(0);
+            if (diffPct > 2) {
+                totalMonthlyBadge.classList.add('up');
+                totalMonthlyBadge.innerText = `▲ ${rounded}%`;
+                totalMonthlyBadge.title = `Up ${rounded}% vs last month total (${formatCurrency(prevAllMonthlyTotal)})`;
+            } else if (diffPct < -2) {
+                totalMonthlyBadge.classList.add('down');
+                totalMonthlyBadge.innerText = `▼ ${rounded}%`;
+                totalMonthlyBadge.title = `Down ${rounded}% vs last month total (${formatCurrency(prevAllMonthlyTotal)})`;
+            } else {
+                totalMonthlyBadge.classList.add('neutral');
+                totalMonthlyBadge.innerText = '≈ Flat';
+            }
+        } else {
+            totalMonthlyBadge.classList.add('accent');
+            totalMonthlyBadge.innerText = 'All';
+        }
     }
 
     if (monthlyTrendBadge) {
@@ -738,7 +986,11 @@ const updateInsightsStrip = () => {
     let monthSum = 0;
     let prevMonthSum = 0;
 
-    expenses.forEach(exp => {
+    const insightSource = (dashboardTypeFilter === 'EMI' || dashboardTypeFilter === 'Savings')
+        ? getDashboardEntries()
+        : expenses.filter(exp => getEntryType(exp) === 'Expense');
+
+    insightSource.forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
         const amount = parseFloat(exp.Amount) || 0;
@@ -863,9 +1115,43 @@ if (monthlySummaryCard) {
     });
 }
 
-if (yearlySummaryCard) {
-    yearlySummaryCard.addEventListener('click', () => {
+if (totalMonthlySummaryCard) {
+    totalMonthlySummaryCard.addEventListener('click', () => {
         openAllExpensesModal();
+    });
+}
+
+const applyDashboardTypeFilter = (type) => {
+    dashboardTypeFilter = type;
+    activeFilter = null;
+    syncInsightPillsState();
+    updateDashboardTypeUI();
+    updateInsightsStrip();
+    updateBreakdownChart();
+    updateTrendChart();
+    updateRecentList();
+};
+
+const toggleDashboardTypeFilter = (type) => {
+    const nextType = (dashboardTypeFilter === type && type !== 'All') ? 'All' : type;
+    applyDashboardTypeFilter(nextType);
+};
+
+if (emiSummaryCard) {
+    emiSummaryCard.addEventListener('click', () => toggleDashboardTypeFilter('EMI'));
+}
+
+if (savingsSummaryCard) {
+    savingsSummaryCard.addEventListener('click', () => toggleDashboardTypeFilter('Savings'));
+}
+
+if (dashboardTypeTabs) {
+    dashboardTypeTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-dashboard-type]');
+        if (!btn) return;
+        const type = btn.dataset.dashboardType;
+        if (!type || type === dashboardTypeFilter) return;
+        applyDashboardTypeFilter(type);
     });
 }
 
@@ -913,7 +1199,7 @@ const updateBreakdownChart = () => {
     const [selYear, selMonth] = selectedYM.split('-').map(Number);
     const totals = {};
     
-    expenses.forEach(exp => {
+    getDashboardEntries().forEach(exp => {
         const expDate = new Date(exp.Date);
         const amount = parseFloat(exp.Amount) || 0;
         
@@ -981,6 +1267,13 @@ const renderExpenses = (expenseArray, container) => {
         const d = new Date(exp.Date);
         const dateStr = isNaN(d.getTime()) ? escapeHtml(exp.Date) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         const catMeta = getCategoryMeta(exp.Category);
+        const entryType = getEntryType(exp);
+        const typeBadge = entryType === 'EMI'
+            ? '<span class="entry-type-pill emi">EMI</span>'
+            : (entryType === 'Savings' ? '<span class="entry-type-pill savings">Savings</span>' : '');
+        const isSavings = entryType === 'Savings';
+        const amountClass = isSavings ? 'text-success' : 'text-danger';
+        const amountPrefix = isSavings ? '+' : '-';
         const safeDesc = escapeHtml(exp.Description || exp.Category);
         const safeCat = escapeHtml(exp.Category || 'Other');
         const safeAcc = escapeHtml(exp['Paid From'] || 'Unknown');
@@ -989,13 +1282,13 @@ const renderExpenses = (expenseArray, container) => {
             <div class="recent-item-left">
                 <div class="cat-avatar" style="background: ${catMeta.bg}; color: ${catMeta.color};">${catMeta.icon}</div>
                 <div class="recent-item-info">
-                    <h4>${safeDesc}</h4>
+                    <h4>${safeDesc}${typeBadge}</h4>
                     <p>${dateStr} • ${safeCat} • ${safeAcc}</p>
                 </div>
             </div>
             <div class="recent-item-right">
-                <div class="recent-item-amount text-danger">
-                    -${formatCurrency(parseFloat(exp.Amount) || 0)}
+                <div class="recent-item-amount ${amountClass}">
+                    ${amountPrefix}${formatCurrency(parseFloat(exp.Amount) || 0)}
                 </div>
                 <button class="icon-btn edit-btn" data-row="${exp.id}" title="Edit Expense">
                     <svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
@@ -1010,7 +1303,8 @@ const renderExpenses = (expenseArray, container) => {
 };
 
 const updateRecentList = () => {
-    let filtered = [...expenses].reverse();
+    const baseEntries = getDashboardEntries();
+    let filtered = [...baseEntries].reverse();
 
     if (activeFilter) {
         filtered = filtered.filter(exp => {
@@ -1037,7 +1331,7 @@ const updateRecentList = () => {
         if (activeFilterBanner) activeFilterBanner.classList.add('hidden');
         const recent = filtered.slice(0, 5);
         if (recentCountBadge) {
-            recentCountBadge.innerText = `${recent.length} of ${expenses.length}`;
+            recentCountBadge.innerText = `${recent.length} of ${baseEntries.length}`;
         }
         renderExpenses(recent, recentExpensesList);
     }
@@ -1053,7 +1347,7 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
         const exp = expenses.find(e => e.id == row);
         if (exp) {
             editingRowIndex = row;
-            document.querySelector('#add-modal h2').innerText = 'Edit Expense';
+            setAddModalEntryType(getEntryType(exp), true);
             document.getElementById('update-btn').innerText = 'Update';
             
             // Format date to YYYY-MM-DD
@@ -1069,7 +1363,14 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
             document.getElementById('exp-date').value = formattedDate;
             document.getElementById('exp-amount').value = exp.Amount;
             document.getElementById('exp-account').value = exp['Paid From'];
-            document.getElementById('exp-category').value = exp.Category;
+            const expCatSelect = document.getElementById('exp-category');
+            if (exp.Category && !Array.from(expCatSelect.options).some(o => o.value === exp.Category)) {
+                const extraOpt = document.createElement('option');
+                extraOpt.value = exp.Category;
+                extraOpt.innerText = exp.Category;
+                expCatSelect.appendChild(extraOpt);
+            }
+            expCatSelect.value = exp.Category;
             document.getElementById('exp-desc').value = exp.Description;
             
             allExpensesModal.classList.remove('show');
@@ -1332,11 +1633,15 @@ const updateTrendChart = () => {
         const { year, month, ym } = getSelectedMonthYear();
         const daysInMonth = new Date(year, month, 0).getDate();
         const monthName = new Date(year, month - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-        if (trendCardTitle) trendCardTitle.innerText = `Daily Pulse (${monthName})`;
-        if (trendCardHint) trendCardHint.innerText = 'Tap a day bar to filter expenses';
+        if (trendCardTitle) {
+            trendCardTitle.innerText = dashboardTypeFilter === 'All'
+                ? `Daily Pulse (${monthName})`
+                : `Daily Pulse (${monthName}) • ${dashboardTypeFilter}`;
+        }
+        if (trendCardHint) trendCardHint.innerText = 'Tap a day bar to filter entries';
 
         const dailyTotals = Array(daysInMonth).fill(0);
-        expenses.forEach(exp => {
+        getDashboardEntries().forEach(exp => {
             const d = new Date(exp.Date);
             if (isNaN(d.getTime())) return;
             if (d.getFullYear() === year && (d.getMonth() + 1) === month) {
@@ -1396,7 +1701,10 @@ const updateTrendChart = () => {
         return;
     }
 
-    if (trendCardTitle) trendCardTitle.innerText = 'Last 6 Months Trend';
+    if (trendCardTitle) {
+        const typeTitle = dashboardTypeFilter === 'All' ? 'Last 6 Months Trend' : `Last 6 Months (${dashboardTypeFilter})`;
+        trendCardTitle.innerText = typeTitle;
+    }
     if (trendCardHint) trendCardHint.innerText = 'Tap a bar for account split';
 
     // Generate last 6 months labels
@@ -1410,7 +1718,7 @@ const updateTrendChart = () => {
         monthlyData.push({ month: d.getMonth(), year: d.getFullYear(), total: 0 });
     }
     
-    expenses.forEach(exp => {
+    getDashboardEntries().forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
         const amount = parseFloat(exp.Amount) || 0;
@@ -1442,7 +1750,7 @@ const updateTrendChart = () => {
                 },
                 {
                     type: 'bar',
-                    label: 'Expenses',
+                    label: dashboardTypeFilter === 'All' ? 'All Entries' : dashboardTypeFilter,
                     data: data,
                     backgroundColor: barGradient,
                     borderColor: '#818cf8',
@@ -1512,12 +1820,13 @@ const updateTrendChart = () => {
 };
 
 const showMonthBreakdown = (month, year, label) => {
-    breakdownMonthTitle.innerText = `${label} - Paid From`;
+    const typeLabel = dashboardTypeFilter === 'All' ? 'Paid From' : `${dashboardTypeFilter} • Paid From`;
+    breakdownMonthTitle.innerText = `${label} - ${typeLabel}`;
     
     const accountTotals = {};
     let totalForMonth = 0;
     
-    expenses.forEach(exp => {
+    getDashboardEntries().forEach(exp => {
         const expDate = new Date(exp.Date);
         if (isNaN(expDate.getTime())) return;
         
@@ -1639,6 +1948,7 @@ const populateAllExpenseFilters = () => {
 
 const renderFilteredAllExpenses = () => {
     const query = (allSearchInput ? allSearchInput.value : '').trim().toLowerCase();
+    const typeVal = allTypeFilter ? allTypeFilter.value : 'all';
     const monthVal = allMonthFilter ? allMonthFilter.value : 'all';
     const catVal = allCategoryFilter ? allCategoryFilter.value : 'all';
 
@@ -1650,6 +1960,7 @@ const renderFilteredAllExpenses = () => {
             return getCreatedAtMs(b) - getCreatedAtMs(a);
         })
         .filter(exp => {
+            if (typeVal !== 'all' && getEntryType(exp) !== typeVal) return false;
             if (monthVal !== 'all') {
                 const d = new Date(exp.Date);
                 if (isNaN(d.getTime())) return false;
@@ -1658,7 +1969,7 @@ const renderFilteredAllExpenses = () => {
             }
             if (catVal !== 'all' && (exp.Category || '') !== catVal) return false;
             if (query) {
-                const hay = `${exp.Description || ''} ${exp.Category || ''} ${exp['Paid From'] || ''} ${exp.Amount || ''}`.toLowerCase();
+                const hay = `${exp.Description || ''} ${exp.Category || ''} ${exp['Paid From'] || ''} ${exp.Amount || ''} ${getEntryType(exp)}`.toLowerCase();
                 if (!hay.includes(query)) return false;
             }
             return true;
@@ -1673,6 +1984,7 @@ const renderFilteredAllExpenses = () => {
 
 const openAllExpensesModal = () => {
     if (allSearchInput) allSearchInput.value = '';
+    if (allTypeFilter) allTypeFilter.value = dashboardTypeFilter === 'All' ? 'all' : dashboardTypeFilter;
     populateAllExpenseFilters();
     renderFilteredAllExpenses();
     allExpensesModal.classList.add('show');
@@ -1680,6 +1992,7 @@ const openAllExpensesModal = () => {
 };
 
 if (allSearchInput) allSearchInput.addEventListener('input', renderFilteredAllExpenses);
+if (allTypeFilter) allTypeFilter.addEventListener('change', renderFilteredAllExpenses);
 if (allMonthFilter) allMonthFilter.addEventListener('change', renderFilteredAllExpenses);
 if (allCategoryFilter) allCategoryFilter.addEventListener('change', renderFilteredAllExpenses);
 
@@ -1699,13 +2012,63 @@ if (quickAmountsEl && expAmountInput) {
     });
 }
 
+const setAddModalEntryType = (entryType, isEditMode = !!editingRowIndex) => {
+    currentEntryType = entryType === 'EMI' || entryType === 'Savings' ? entryType : 'Expense';
+    if (entryTypeSelector) {
+        entryTypeSelector.querySelectorAll('[data-entry-type]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.entryType === currentEntryType);
+        });
+    }
+    const modalTitleEl = document.querySelector('#add-modal h2');
+    if (modalTitleEl) {
+        modalTitleEl.innerText = isEditMode ? `Edit ${currentEntryType}` : `Add ${currentEntryType}`;
+    }
+    if (expCategoryLabel) {
+        expCategoryLabel.innerText = `${currentEntryType} Category`;
+    }
+    const descInput = document.getElementById('exp-desc');
+    if (descInput) {
+        descInput.placeholder = currentEntryType === 'EMI'
+            ? 'e.g. HDFC Home Loan EMI'
+            : (currentEntryType === 'Savings' ? 'e.g. Nifty 50 SIP / RD' : 'What was this for?');
+    }
+    populateDropdowns(currentEntryType);
+
+    if (recurringOptionsBox) {
+        const showRecurring = !isEditMode && (currentEntryType === 'EMI' || currentEntryType === 'Savings');
+        recurringOptionsBox.classList.toggle('hidden', !showRecurring);
+        if (!showRecurring && expRecurringToggle) {
+            expRecurringToggle.checked = false;
+            if (recurringMonthsWrap) recurringMonthsWrap.classList.add('hidden');
+            if (expTotalMonthsInput) expTotalMonthsInput.value = '';
+        }
+    }
+};
+
+if (entryTypeSelector) {
+    entryTypeSelector.querySelectorAll('[data-entry-type]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            setAddModalEntryType(btn.dataset.entryType);
+        });
+    });
+}
+
+if (expRecurringToggle) {
+    expRecurringToggle.addEventListener('change', () => {
+        if (recurringMonthsWrap) {
+            recurringMonthsWrap.classList.toggle('hidden', !expRecurringToggle.checked);
+        }
+    });
+}
+
 // Modal Logic
 fabAdd.addEventListener('click', () => {
     editingRowIndex = null;
-    document.querySelector('#add-modal h2').innerText = 'Add Expense';
     document.getElementById('update-btn').innerText = 'Add';
     
     addExpenseForm.reset();
+    const defaultType = (dashboardTypeFilter === 'EMI' || dashboardTypeFilter === 'Savings') ? dashboardTypeFilter : 'Expense';
+    setAddModalEntryType(defaultType, false);
     
     // Set default date to today
     const today = new Date().toISOString().split('T')[0];
@@ -1766,6 +2129,11 @@ addExpenseForm.addEventListener('submit', async (e) => {
     const account = document.getElementById('exp-account').value;
     const category = document.getElementById('exp-category').value;
     const desc = document.getElementById('exp-desc').value;
+    const entryType = currentEntryType || 'Expense';
+    const isRecurring = !editingRowIndex && expRecurringToggle && expRecurringToggle.checked && (entryType === 'EMI' || entryType === 'Savings');
+    const totalMonthsVal = (isRecurring && expTotalMonthsInput && expTotalMonthsInput.value)
+        ? Math.max(1, parseInt(expTotalMonthsInput.value, 10))
+        : null;
     
     const isEdit = !!editingRowIndex;
     showLoading(isEdit ? "Updating..." : "Adding...");
@@ -1773,6 +2141,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
         const numericAmount = parseFloat(amount);
         if (isEdit) {
             await db.collection("expenses").doc(editingRowIndex).update({
+                Type: entryType,
                 Date: date,
                 Amount: numericAmount,
                 'Paid From': account,
@@ -1783,6 +2152,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
             if (expIndex !== -1) {
                 expenses[expIndex] = {
                     ...expenses[expIndex],
+                    Type: entryType,
                     'Date': date,
                     'Amount': numericAmount,
                     'Paid From': account,
@@ -1793,6 +2163,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
         } else {
             const docRef = await db.collection("expenses").add({
                 profile: currentProfile,
+                Type: entryType,
                 Date: date,
                 Amount: numericAmount,
                 'Paid From': account,
@@ -1800,10 +2171,33 @@ addExpenseForm.addEventListener('submit', async (e) => {
                 Description: desc,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
             });
+
+            if (isRecurring) {
+                const dayPart = date && date.includes('-') ? Number(date.split('-')[2]) : new Date().getDate();
+                const loggedYM = date ? date.slice(0, 7) : '';
+                const tplPayload = {
+                    profile: currentProfile,
+                    Type: entryType,
+                    Amount: numericAmount,
+                    'Paid From': account,
+                    Category: category,
+                    Description: desc,
+                    dayOfMonth: Math.min(31, Math.max(1, dayPart || 1)),
+                    totalMonths: totalMonthsVal,
+                    monthsLogged: 1,
+                    lastLoggedYM: loggedYM,
+                    active: totalMonthsVal === 1 ? false : true,
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                };
+                const tplRef = await db.collection("recurring").add(tplPayload);
+                recurringTemplates.push({ id: tplRef.id, ...tplPayload });
+            }
+
             const addedAtMs = Math.max(Date.now(), lastAddedTimestamp + 1);
             lastAddedTimestamp = addedAtMs;
             expenses.push({
                 id: docRef.id,
+                Type: entryType,
                 'Date': date,
                 'Amount': numericAmount,
                 'Paid From': account,
@@ -1825,8 +2219,10 @@ addExpenseForm.addEventListener('submit', async (e) => {
         addModal.classList.remove('show');
         document.body.style.overflow = '';
         
-        document.querySelector('#success-modal h2').innerText = isEdit ? 'Update Successful' : 'Add Successful';
-        document.querySelector('#success-modal p').innerText = isEdit ? 'Your expense has been updated.' : 'Your expense has been added.';
+        document.querySelector('#success-modal h2').innerText = isEdit ? 'Update Successful' : `${entryType} Added`;
+        document.querySelector('#success-modal p').innerText = isEdit
+            ? `Your ${entryType.toLowerCase()} has been updated.`
+            : (isRecurring ? `Saved and scheduled monthly on day ${Number(date.split('-')[2]) || 1}.` : `Your ${entryType.toLowerCase()} has been added.`);
         successModal.classList.add('show');
         document.body.style.overflow = 'hidden';
     } catch (error) {
@@ -1909,9 +2305,17 @@ changePwdForm.addEventListener('submit', async (e) => {
 });
 
 // Manage Options
+const OPTION_KEY_MAP = {
+    paid_from: { key: 'paidFrom', title: "Edit 'Paid From'" },
+    category: { key: 'categories', title: "Edit 'Expense Category'" },
+    emi_category: { key: 'emiCategories', title: "Edit 'EMI Category'" },
+    savings_category: { key: 'savingsCategories', title: "Edit 'Savings / Investment'" }
+};
+
 const renderManageOptions = () => {
     manageOptionsList.innerHTML = "";
-    const list = currentManagingOption === 'paid_from' ? appSettings.paidFrom : appSettings.categories;
+    const meta = OPTION_KEY_MAP[currentManagingOption] || OPTION_KEY_MAP.category;
+    const list = appSettings[meta.key] || [];
     
     if (!list || list.length === 0) {
         manageOptionsList.innerHTML = "<p class='text-muted' style='text-align: center;'>No options found.</p>";
@@ -1922,8 +2326,8 @@ const renderManageOptions = () => {
         const div = document.createElement('div');
         div.className = 'setting-item';
         div.innerHTML = `
-            <span>${opt}</span>
-            <button class="icon-btn delete-opt-btn" data-val="${opt}" title="Delete">
+            <span>${escapeHtml(opt)}</span>
+            <button class="icon-btn delete-opt-btn" data-val="${escapeHtml(opt)}" title="Delete">
                 <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
             </button>
         `;
@@ -1934,7 +2338,8 @@ const renderManageOptions = () => {
 const openManageOptions = (type) => {
     currentManagingOption = type;
     settingsModal.classList.remove('show');
-    manageOptionsTitle.innerText = type === 'paid_from' ? "Edit 'Paid From'" : "Edit 'Expense Category'";
+    const meta = OPTION_KEY_MAP[type] || OPTION_KEY_MAP.category;
+    manageOptionsTitle.innerText = meta.title;
     addOptionForm.reset();
     renderManageOptions();
     manageOptionsModal.classList.add('show');
@@ -1942,6 +2347,78 @@ const openManageOptions = (type) => {
 
 optEditPaidFrom.addEventListener('click', () => openManageOptions('paid_from'));
 optEditCategory.addEventListener('click', () => openManageOptions('category'));
+if (optEditEmiCategory) optEditEmiCategory.addEventListener('click', () => openManageOptions('emi_category'));
+if (optEditSavingsCategory) optEditSavingsCategory.addEventListener('click', () => openManageOptions('savings_category'));
+
+const renderRecurringList = () => {
+    if (!manageRecurringList) return;
+    manageRecurringList.innerHTML = '';
+    if (!recurringTemplates || recurringTemplates.length === 0) {
+        manageRecurringList.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1rem;'>No recurring EMIs or SIPs set up yet. Enable 'Repeat monthly' when adding an EMI or Savings.</p>";
+        return;
+    }
+
+    recurringTemplates.forEach((tpl) => {
+        const div = document.createElement('div');
+        div.className = 'setting-item';
+        const type = getEntryType(tpl);
+        const progress = tpl.totalMonths
+            ? `${tpl.monthsLogged || 0}/${tpl.totalMonths} months`
+            : `${tpl.monthsLogged || 0} logged • Ongoing`;
+        const statusText = tpl.active === false ? 'Completed' : `Day ${tpl.dayOfMonth || 1}`;
+        div.innerHTML = `
+            <div style="min-width: 0; padding-right: 0.75rem;">
+                <div style="font-weight: 600; color: var(--text-main); font-size: 0.92rem;">
+                    ${escapeHtml(tpl.Description || tpl.Category)} <span class="entry-type-pill ${type === 'EMI' ? 'emi' : 'savings'}">${type}</span>
+                </div>
+                <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">
+                    ${formatCurrency(parseFloat(tpl.Amount) || 0)} • ${escapeHtml(tpl['Paid From'])} • ${statusText} (${progress})
+                </div>
+            </div>
+            <button type="button" class="icon-btn delete-opt-btn delete-recurring-btn" data-id="${tpl.id}" title="Delete Schedule">
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+            </button>
+        `;
+        manageRecurringList.appendChild(div);
+    });
+};
+
+if (optManageRecurring) {
+    optManageRecurring.addEventListener('click', () => {
+        settingsModal.classList.remove('show');
+        renderRecurringList();
+        manageRecurringModal.classList.add('show');
+        document.body.style.overflow = 'hidden';
+    });
+}
+
+if (closeManageRecurringBtn) {
+    closeManageRecurringBtn.addEventListener('click', () => {
+        manageRecurringModal.classList.remove('show');
+        document.body.style.overflow = '';
+    });
+}
+
+if (manageRecurringList) {
+    manageRecurringList.addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('.delete-recurring-btn');
+        if (!delBtn) return;
+        const id = delBtn.getAttribute('data-id');
+        if (!confirm("Stop and delete this monthly recurring schedule?")) return;
+        showLoading("Removing schedule...");
+        try {
+            await db.collection("recurring").doc(id).delete();
+            recurringTemplates = recurringTemplates.filter(t => t.id !== id);
+            renderRecurringList();
+            showToast('Recurring schedule removed');
+        } catch (err) {
+            console.error("Failed to remove recurring schedule:", err);
+            alert("Failed to remove schedule.");
+        } finally {
+            hideLoading();
+        }
+    });
+}
 
 if (optSyncSheets) {
     optSyncSheets.addEventListener('click', async () => {
@@ -1972,9 +2449,9 @@ addOptionForm.addEventListener('submit', async (e) => {
     const newVal = newOptionInput.value.trim();
     if (!newVal) return;
 
-    appSettings.paidFrom = appSettings.paidFrom || [];
-    appSettings.categories = appSettings.categories || [];
-    const key = currentManagingOption === 'paid_from' ? 'paidFrom' : 'categories';
+    const meta = OPTION_KEY_MAP[currentManagingOption] || OPTION_KEY_MAP.category;
+    const key = meta.key;
+    appSettings = ensureCategoryDefaults(appSettings);
     if (appSettings[key].includes(newVal)) {
         showToast(`"${newVal}" already exists`);
         return;
@@ -2008,9 +2485,9 @@ manageOptionsList.addEventListener('click', async (e) => {
     if (deleteBtn) {
         const val = deleteBtn.getAttribute('data-val');
         if (confirm(`Are you sure you want to delete "${val}"?`)) {
-            appSettings.paidFrom = appSettings.paidFrom || [];
-            appSettings.categories = appSettings.categories || [];
-            const key = currentManagingOption === 'paid_from' ? 'paidFrom' : 'categories';
+            appSettings = ensureCategoryDefaults(appSettings);
+            const meta = OPTION_KEY_MAP[currentManagingOption] || OPTION_KEY_MAP.category;
+            const key = meta.key;
             const updatedSettings = {
                 ...appSettings,
                 [key]: appSettings[key].filter(v => v !== val)

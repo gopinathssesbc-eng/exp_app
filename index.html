@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=45">
+    <link rel="stylesheet" href="style.css?v=51">
 </head>
 <body>
     <!-- Ambient Animated Background -->
@@ -59,7 +59,7 @@
                 <p id="login-error" class="error-msg"></p>
             </div>
             <div style="position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.4); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.5px;">
-                v45 &bull; Expense &amp; Password Vault
+                v51 &bull; Expense, EMI, Savings &amp; Vault
             </div>
         </section>
 
@@ -67,11 +67,7 @@
         <section id="dashboard-view" class="view">
             <header class="dashboard-header">
                 <div class="header-title-group">
-                    <div class="live-status-pill">
-                        <span class="live-dot"></span>
-                        <span id="live-status-text">Live Sync</span>
-                    </div>
-                    <h2 id="dashboard-greeting">Dashboard</h2>
+                    <h2 id="dashboard-greeting">Welcome to ಖರ್ಚು ವೆಚ್ಚ</h2>
                     <p id="dashboard-date-label" class="header-subtitle"></p>
                 </div>
                 <div class="header-actions">
@@ -92,21 +88,51 @@
             </header>
 
             <div class="summary-cards">
-                <div class="glass-card summary-card interactive-card stagger-1" id="monthly-summary-card" role="button" tabindex="0" title="Tap to inspect this month's account split">
+                <div class="glass-card summary-card interactive-card stagger-1" id="monthly-summary-card" role="button" tabindex="0" title="Tap to inspect this month's expense account split">
                     <div class="summary-card-top">
                         <h3>Monthly Spending</h3>
                         <span id="monthly-trend-badge" class="trend-badge neutral">—</span>
                     </div>
                     <p id="monthly-total" class="kpi-value">₹0</p>
-                    <span id="monthly-meta" class="summary-sub">0 transactions</span>
+                    <span id="monthly-meta" class="summary-sub">0 expenses</span>
                 </div>
-                <div class="glass-card summary-card interactive-card stagger-2" id="yearly-summary-card" role="button" tabindex="0" title="Tap to explore all expenses">
+                <div class="glass-card summary-card interactive-card stagger-2" id="total-monthly-summary-card" role="button" tabindex="0" title="Tap to explore all transactions">
                     <div class="summary-card-top">
-                        <h3>Yearly Spending</h3>
-                        <span class="trend-badge accent">YTD</span>
+                        <h3>Total Monthly Spending</h3>
+                        <span id="total-monthly-badge" class="trend-badge accent">Total</span>
                     </div>
-                    <p id="yearly-total" class="kpi-value">₹0</p>
-                    <span id="yearly-meta" class="summary-sub">0 transactions</span>
+                    <p id="total-monthly-total" class="kpi-value">₹0</p>
+                    <span id="total-monthly-meta" class="summary-sub">Exp + EMI + Savings</span>
+                </div>
+            </div>
+
+            <!-- EMI & Savings Summary Row -->
+            <div class="summary-cards secondary-kpis stagger-2">
+                <div class="glass-card summary-card interactive-card emi-kpi-card" id="emi-summary-card" role="button" tabindex="0" title="Tap to filter EMIs">
+                    <div class="summary-card-top">
+                        <h3>Monthly EMI</h3>
+                        <span class="trend-badge emi-badge">EMI</span>
+                    </div>
+                    <p id="emi-monthly-total" class="kpi-value">₹0</p>
+                    <span id="emi-monthly-meta" class="summary-sub">₹0 YTD</span>
+                </div>
+                <div class="glass-card summary-card interactive-card savings-kpi-card" id="savings-summary-card" role="button" tabindex="0" title="Tap to filter Savings">
+                    <div class="summary-card-top">
+                        <h3>Monthly Savings</h3>
+                        <span class="trend-badge savings-badge">Saved</span>
+                    </div>
+                    <p id="savings-monthly-total" class="kpi-value text-success">₹0</p>
+                    <span id="savings-monthly-meta" class="summary-sub">₹0 YTD</span>
+                </div>
+            </div>
+
+            <!-- Dashboard View Type Filter -->
+            <div class="dashboard-type-bar stagger-2">
+                <div class="segmented-control type-filter-control" id="dashboard-type-tabs" role="tablist" aria-label="Filter dashboard by entry type">
+                    <button type="button" class="seg-btn active" data-dashboard-type="All">All</button>
+                    <button type="button" class="seg-btn" data-dashboard-type="Expense">Expenses</button>
+                    <button type="button" class="seg-btn" data-dashboard-type="EMI">EMIs</button>
+                    <button type="button" class="seg-btn" data-dashboard-type="Savings">Savings</button>
                 </div>
             </div>
 
@@ -144,7 +170,7 @@
 
             <div class="glass-card recent-card stagger-4" id="recent-expenses-card">
                 <div class="card-header-row" style="margin-bottom: 0.75rem;">
-                    <h3 style="margin: 0;">Recent Expenses</h3>
+                    <h3 id="recent-card-title" style="margin: 0;">Recent Expenses</h3>
                     <div style="display: flex; align-items: center; gap: 0.45rem;">
                         <span id="recent-count-badge" class="count-badge">0</span>
                         <button type="button" id="header-view-all-btn" class="text-action-btn" title="View full expenses ordered by date">Full List &rarr;</button>
@@ -287,6 +313,15 @@
                 </div>
                 <form id="add-expense-form">
                     <div class="input-group">
+                        <label>Entry Type</label>
+                        <div class="segmented-control type-segmented" id="entry-type-selector" role="tablist" aria-label="Entry Type">
+                            <button type="button" class="seg-btn active" data-entry-type="Expense">Expense</button>
+                            <button type="button" class="seg-btn" data-entry-type="EMI">EMI</button>
+                            <button type="button" class="seg-btn" data-entry-type="Savings">Savings</button>
+                        </div>
+                    </div>
+
+                    <div class="input-group">
                         <label for="exp-date">Date</label>
                         <input type="date" id="exp-date" required>
                     </div>
@@ -310,7 +345,7 @@
                     </div>
 
                     <div class="input-group">
-                        <label for="exp-category">Expense Category</label>
+                        <label for="exp-category" id="exp-category-label">Expense Category</label>
                         <select id="exp-category" required>
                             <option value="" disabled selected>Select category</option>
                         </select>
@@ -319,6 +354,17 @@
                     <div class="input-group">
                         <label for="exp-desc">Description</label>
                         <input type="text" id="exp-desc" placeholder="What was this for?" required>
+                    </div>
+
+                    <div id="recurring-options-box" class="recurring-options-box hidden">
+                        <label class="recurring-checkbox-row" for="exp-recurring-toggle">
+                            <input type="checkbox" id="exp-recurring-toggle">
+                            <span>Repeat monthly (auto-log every month)</span>
+                        </label>
+                        <div id="recurring-months-wrap" class="input-group hidden" style="margin-top: 0.65rem; margin-bottom: 0;">
+                            <label for="exp-total-months">Total Months (optional, e.g. 24 for EMI)</label>
+                            <input type="number" id="exp-total-months" min="1" max="600" placeholder="Leave blank for ongoing">
+                        </div>
                     </div>
 
                     <button type="submit" id="update-btn" class="primary-btn">Update</button>
@@ -340,7 +386,13 @@
                         <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                         <input type="search" id="all-search-input" placeholder="Search description, category, account...">
                     </div>
-                    <div class="all-filter-selects">
+                    <div class="all-filter-selects three-cols">
+                        <select id="all-type-filter" class="compact-select">
+                            <option value="all">All Types</option>
+                            <option value="Expense">Expenses</option>
+                            <option value="EMI">EMIs</option>
+                            <option value="Savings">Savings</option>
+                        </select>
                         <select id="all-month-filter" class="compact-select">
                             <option value="all">All Months</option>
                         </select>
@@ -385,9 +437,28 @@
                 </div>
                 <div class="settings-options">
                     <button id="opt-sync-sheets" class="settings-btn">Sync to Google Sheets</button>
-                    <button id="opt-change-password" class="settings-btn">Change Password</button>
+                    <button id="opt-manage-recurring" class="settings-btn">Manage Recurring EMIs &amp; SIPs</button>
                     <button id="opt-edit-paid-from" class="settings-btn">Edit 'Paid From' Options</button>
                     <button id="opt-edit-category" class="settings-btn">Edit 'Expense Category' Options</button>
+                    <button id="opt-edit-emi-category" class="settings-btn">Edit 'EMI Category' Options</button>
+                    <button id="opt-edit-savings-category" class="settings-btn">Edit 'Savings / Investment' Options</button>
+                    <button id="opt-change-password" class="settings-btn">Change Vault / Sheet PIN</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MANAGE RECURRING MODAL -->
+        <div id="manage-recurring-modal" class="modal">
+            <div class="modal-content glass-card" style="max-height: 85vh; display: flex; flex-direction: column;">
+                <div class="modal-header">
+                    <h2>Recurring EMIs &amp; SIPs</h2>
+                    <button id="close-manage-recurring-btn" class="icon-btn">
+                        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>
+                <p style="font-size: 0.82rem; margin-bottom: 1rem;">Auto-logged on their monthly day when you open the app.</p>
+                <div id="manage-recurring-list" style="overflow-y: auto; flex-grow: 1; padding-right: 0.25rem;">
+                    <!-- Recurring items injected here -->
                 </div>
             </div>
         </div>
@@ -470,7 +541,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore-compat.js"></script>
 
-    <script src="app.js?v=45"></script>
+    <script src="app.js?v=51"></script>
 
     <!-- PWA Service Worker Registration -->
     <script>

@@ -69,10 +69,12 @@ function setupSheet(profileName) {
     sheet = ss.insertSheet(profile.sheet);
   }
 
-  const headers = sheet.getRange(1, 1, 1, 5).getValues()[0];
+  const headers = sheet.getRange(1, 1, 1, 6).getValues()[0];
   if (headers[0] === "" || headers[0] !== "Date") {
-    sheet.getRange(1, 1, 1, 5).setValues([['Date', 'Amount', 'Paid From', 'Category', 'Description']]);
-    sheet.getRange(1, 1, 1, 5).setFontWeight("bold");
+    sheet.getRange(1, 1, 1, 6).setValues([['Date', 'Amount', 'Paid From', 'Category', 'Description', 'Type']]);
+    sheet.getRange(1, 1, 1, 6).setFontWeight("bold");
+  } else if (headers[5] !== "Type") {
+    sheet.getRange(1, 6).setValue('Type').setFontWeight("bold");
   }
 
   return sheet;
@@ -203,18 +205,19 @@ function doPost(e) {
       const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
       
       sheet.clearContents();
-      sheet.getRange(1, 1, 1, 5).setValues([['Date', 'Amount', 'Paid From', 'Category', 'Description']]);
-      sheet.getRange(1, 1, 1, 5).setFontWeight("bold");
+      sheet.getRange(1, 1, 1, 6).setValues([['Date', 'Amount', 'Paid From', 'Category', 'Description', 'Type']]);
+      sheet.getRange(1, 1, 1, 6).setFontWeight("bold");
       
       const rows = expenses.map(exp => [
         normalizeDateForSheet(exp.Date, tz),
         Number(exp.Amount) || 0,
         exp['Paid From'] || '',
         exp.Category || '',
-        exp.Description || ''
+        exp.Description || '',
+        exp.Type || 'Expense'
       ]);
       if (rows.length > 0) {
-        sheet.getRange(2, 1, rows.length, 5).setValues(rows);
+        sheet.getRange(2, 1, rows.length, 6).setValues(rows);
       }
       
       // Update settings only when non-empty lists are provided
@@ -240,7 +243,7 @@ function doPost(e) {
          return ContentService.createTextOutput(JSON.stringify({ status: "error", error: "Row out of bounds for edit. Please refresh." }))
           .setMimeType(ContentService.MimeType.JSON);
       }
-      sheet.getRange(row, 1, 1, 5).setValues([[date, amount, paidFrom, category, description]]);
+      sheet.getRange(row, 1, 1, 6).setValues([[date, amount, paidFrom, category, description, requestData.type || 'Expense']]);
       return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Expense updated successfully" }))
         .setMimeType(ContentService.MimeType.JSON);
     } else if (action === 'delete' && row) {
@@ -291,7 +294,7 @@ function doPost(e) {
           .setMimeType(ContentService.MimeType.JSON);
       }
     } else if (action === 'add' || !action) {
-      sheet.appendRow([date, amount, paidFrom, category, description]);
+      sheet.appendRow([date, amount, paidFrom, category, description, requestData.type || 'Expense']);
       return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Expense added successfully" }))
         .setMimeType(ContentService.MimeType.JSON);
     } else {
