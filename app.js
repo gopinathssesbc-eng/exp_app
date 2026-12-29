@@ -41,6 +41,9 @@ let currentProfile = "Gopi";
 let currentUser = null;
 let activeAuthUid = null;
 let editingRowIndex = null;
+let editingRecurringInlineId = null;
+let isAddingRecurringInline = false;
+let recurringFilterType = 'All';
 let currentEntryType = 'Expense';
 let dashboardTypeFilter = 'All'; // 'All' | 'Expense' | 'EMI' | 'Savings'
 let editingPasswordId = null;
@@ -138,6 +141,9 @@ const optSyncSheets = document.getElementById('opt-sync-sheets');
 
 const manageRecurringModal = document.getElementById('manage-recurring-modal');
 const closeManageRecurringBtn = document.getElementById('close-manage-recurring-btn');
+const addRecurringBtn = document.getElementById('add-recurring-btn');
+const recurringTypeTabs = document.getElementById('recurring-type-tabs');
+const recurringSummaryBar = document.getElementById('recurring-summary-bar');
 const manageRecurringList = document.getElementById('manage-recurring-list');
 
 const changePasswordModal = document.getElementById('change-password-modal');
@@ -184,6 +190,7 @@ const breakdownMonthSelector = document.getElementById('breakdown-month-selector
 const trendChartCanvas = document.getElementById('trend-chart');
 
 const viewAllBtn = document.getElementById('view-all-btn');
+const viewRecurringBtn = document.getElementById('view-recurring-btn');
 const headerViewAllBtn = document.getElementById('header-view-all-btn');
 const allExpensesModal = document.getElementById('all-expenses-modal');
 const closeAllExpensesBtn = document.getElementById('close-all-expenses-btn');
@@ -203,8 +210,6 @@ const expCategoryLabel = document.getElementById('exp-category-label');
 const expDateInput = document.getElementById('exp-date');
 const expAmountInput = document.getElementById('exp-amount');
 const quickAmountsEl = document.getElementById('quick-amounts');
-const recurringOptionsBox = document.getElementById('recurring-options-box');
-const expRecurringToggle = document.getElementById('exp-recurring-toggle');
 
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingText = document.getElementById('loading-text');
@@ -1173,6 +1178,17 @@ const updateRecentList = () => {
     }
 };
 
+const setSelectValueWithFallback = (selectEl, value) => {
+    if (!selectEl) return;
+    if (value && !Array.from(selectEl.options).some(o => o.value === value)) {
+        const extraOpt = document.createElement('option');
+        extraOpt.value = value;
+        extraOpt.innerText = value;
+        selectEl.appendChild(extraOpt);
+    }
+    selectEl.value = value || '';
+};
+
 // Event Delegation for Edit & Delete buttons
 document.getElementById('app-container').addEventListener('click', async (e) => {
     const editBtn = e.target.closest('.edit-btn');
@@ -1198,15 +1214,8 @@ document.getElementById('app-container').addEventListener('click', async (e) => 
             
             document.getElementById('exp-date').value = formattedDate;
             document.getElementById('exp-amount').value = exp.Amount;
-            document.getElementById('exp-account').value = exp['Paid From'];
-            const expCatSelect = document.getElementById('exp-category');
-            if (exp.Category && !Array.from(expCatSelect.options).some(o => o.value === exp.Category)) {
-                const extraOpt = document.createElement('option');
-                extraOpt.value = exp.Category;
-                extraOpt.innerText = exp.Category;
-                expCatSelect.appendChild(extraOpt);
-            }
-            expCatSelect.value = exp.Category;
+            setSelectValueWithFallback(document.getElementById('exp-account'), exp['Paid From']);
+            setSelectValueWithFallback(document.getElementById('exp-category'), exp.Category);
             document.getElementById('exp-desc').value = exp.Description;
             
             allExpensesModal.classList.remove('show');
@@ -2022,14 +2031,6 @@ const setAddModalEntryType = (entryType, isEditMode = !!editingRowIndex) => {
             : (currentEntryType === 'Savings' ? 'e.g. Nifty 50 SIP / RD' : 'What was this for?');
     }
     populateDropdowns(currentEntryType);
-
-    if (recurringOptionsBox) {
-        const showRecurring = !isEditMode;
-        recurringOptionsBox.classList.toggle('hidden', !showRecurring);
-        if (!showRecurring && expRecurringToggle) {
-            expRecurringToggle.checked = false;
-        }
-    }
 };
 
 if (entryTypeSelector) {
@@ -2073,6 +2074,7 @@ closeBreakdownBtn.addEventListener('click', () => {
 });
 
 viewAllBtn.addEventListener('click', openAllExpensesModal);
+if (viewRecurringBtn) viewRecurringBtn.addEventListener('click', () => openRecurringModal());
 if (headerViewAllBtn) headerViewAllBtn.addEventListener('click', openAllExpensesModal);
 
 closeAllExpensesBtn.addEventListener('click', () => {
@@ -2109,35 +2111,30 @@ addExpenseForm.addEventListener('submit', async (e) => {
     const category = document.getElementById('exp-category').value;
     const desc = document.getElementById('exp-desc').value;
     const entryType = currentEntryType || 'Expense';
-    const isRecurring = !editingRowIndex && expRecurringToggle && expRecurringToggle.checked;
-    
     const isEdit = !!editingRowIndex;
     showLoading(isEdit ? "Updating..." : "Adding...");
     try {
         const numericAmount = parseFloat(amount);
+
         if (isEdit) {
-            await db.collection("expenses").doc(editingRowIndex).update({
+            const updatePayload = {
                 Type: entryType,
                 Date: date,
                 Amount: numericAmount,
                 'Paid From': account,
                 Category: category,
                 Description: desc
-            });
+            };
+            await db.collection("expenses").doc(editingRowIndex).update(updatePayload);
             const expIndex = expenses.findIndex(e => e.id == editingRowIndex);
             if (expIndex !== -1) {
                 expenses[expIndex] = {
                     ...expenses[expIndex],
-                    Type: entryType,
-                    'Date': date,
-                    'Amount': numericAmount,
-                    'Paid From': account,
-                    'Category': category,
-                    'Description': desc
+                    ...updatePayload
                 };
             }
         } else {
-            const docRef = await db.collection("expenses").add({
+            const addPayload = {
                 profile: currentProfile,
                 Type: entryType,
                 Date: date,
@@ -2146,28 +2143,8 @@ addExpenseForm.addEventListener('submit', async (e) => {
                 Category: category,
                 Description: desc,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            if (isRecurring) {
-                const dayPart = date && date.includes('-') ? Number(date.split('-')[2]) : new Date().getDate();
-                const loggedYM = date ? date.slice(0, 7) : '';
-                const tplPayload = {
-                    profile: currentProfile,
-                    Type: entryType,
-                    Amount: numericAmount,
-                    'Paid From': account,
-                    Category: category,
-                    Description: desc,
-                    dayOfMonth: Math.min(31, Math.max(1, dayPart || 1)),
-                    totalMonths: null,
-                    monthsLogged: 1,
-                    lastLoggedYM: loggedYM,
-                    active: true,
-                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                };
-                const tplRef = await db.collection("recurring").add(tplPayload);
-                recurringTemplates.push({ id: tplRef.id, ...tplPayload });
-            }
+            };
+            const docRef = await db.collection("expenses").add(addPayload);
 
             const addedAtMs = Math.max(Date.now(), lastAddedTimestamp + 1);
             lastAddedTimestamp = addedAtMs;
@@ -2198,7 +2175,7 @@ addExpenseForm.addEventListener('submit', async (e) => {
         document.querySelector('#success-modal h2').innerText = isEdit ? 'Update Successful' : `${entryType} Added`;
         document.querySelector('#success-modal p').innerText = isEdit
             ? `Your ${entryType.toLowerCase()} has been updated.`
-            : (isRecurring ? `Saved and scheduled monthly on day ${Number(date.split('-')[2]) || 1}.` : `Your ${entryType.toLowerCase()} has been added.`);
+            : `Your ${entryType.toLowerCase()} has been added.`;
         successModal.classList.add('show');
         document.body.style.overflow = 'hidden';
     } catch (error) {
@@ -2326,58 +2303,337 @@ optEditCategory.addEventListener('click', () => openManageOptions('category'));
 if (optEditEmiCategory) optEditEmiCategory.addEventListener('click', () => openManageOptions('emi_category'));
 if (optEditSavingsCategory) optEditSavingsCategory.addEventListener('click', () => openManageOptions('savings_category'));
 
-const renderRecurringList = () => {
-    if (!manageRecurringList) return;
-    manageRecurringList.innerHTML = '';
+const buildSelectOptionsHtml = (items, selectedVal, placeholder = '') => {
+    const list = Array.isArray(items) ? [...items] : [];
+    if (selectedVal && !list.includes(selectedVal)) {
+        list.push(selectedVal);
+    }
+    const placeholderHtml = placeholder
+        ? `<option value="" disabled${!selectedVal ? ' selected' : ''}>${escapeHtml(placeholder)}</option>`
+        : '';
+    return placeholderHtml + list.map(opt => `<option value="${escapeHtml(opt)}"${opt === selectedVal ? ' selected' : ''}>${escapeHtml(opt)}</option>`).join('');
+};
+
+const renderRecurringFormHtml = (tpl, isCreate = false) => {
+    const type = getEntryType(tpl);
+    const accountOpts = buildSelectOptionsHtml(appSettings.paidFrom || [], tpl['Paid From'] || '', isCreate ? 'Select account' : '');
+    const categoryOpts = buildSelectOptionsHtml(getCategoriesForType(type), tpl.Category || '', isCreate ? 'Select category' : '');
+    const formTitle = isCreate ? 'New Recurring Expense' : 'Edit Recurring Schedule';
+    const dataIdAttr = isCreate ? '' : ` data-id="${tpl.id}"`;
+    return `
+        <form class="recurring-inline-form"${dataIdAttr}>
+            <div style="font-size: 0.84rem; font-weight: 600; color: var(--text-main);">${formTitle}</div>
+            <div class="recurring-inline-grid">
+                <div class="recurring-inline-field">
+                    <label>Type</label>
+                    <select class="rec-edit-type" required>
+                        <option value="Expense"${type === 'Expense' ? ' selected' : ''}>Expense</option>
+                        <option value="EMI"${type === 'EMI' ? ' selected' : ''}>EMI</option>
+                        <option value="Savings"${type === 'Savings' ? ' selected' : ''}>Savings</option>
+                    </select>
+                </div>
+                <div class="recurring-inline-field">
+                    <label>Amount (₹)</label>
+                    <input type="number" class="rec-edit-amount" step="0.01" min="0" placeholder="0.00" value="${escapeHtml(String(tpl.Amount ?? ''))}" required>
+                </div>
+                <div class="recurring-inline-field">
+                    <label>Monthly Day (1-31)</label>
+                    <input type="number" class="rec-edit-day" min="1" max="31" value="${escapeHtml(String(tpl.dayOfMonth || new Date().getDate()))}" required>
+                </div>
+                <div class="recurring-inline-field">
+                    <label>Paid From</label>
+                    <select class="rec-edit-account" required>${accountOpts}</select>
+                </div>
+            </div>
+            <div class="recurring-inline-field">
+                <label>Category</label>
+                <select class="rec-edit-category" required>${categoryOpts}</select>
+            </div>
+            <div class="recurring-inline-field">
+                <label>Description</label>
+                <input type="text" class="rec-edit-desc" placeholder="e.g. Term Insurance / SIP / Loan EMI" value="${escapeHtml(tpl.Description || '')}" required>
+            </div>
+            <div class="recurring-inline-actions">
+                <button type="submit" class="primary-btn save-recurring-btn">Save</button>
+                <button type="button" class="secondary-btn cancel-recurring-btn">Cancel</button>
+            </div>
+        </form>
+    `;
+};
+
+const updateRecurringSummaryBar = () => {
+    if (!recurringSummaryBar) return;
     if (!recurringTemplates || recurringTemplates.length === 0) {
-        manageRecurringList.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1rem;'>No recurring schedules set up yet. Enable 'Repeat monthly' when adding an Expense, EMI, or Savings.</p>";
+        recurringSummaryBar.classList.add('hidden');
+        recurringSummaryBar.innerHTML = '';
         return;
     }
 
-    recurringTemplates.forEach((tpl) => {
-        const div = document.createElement('div');
-        div.className = 'setting-item';
+    const activeItems = recurringTemplates.filter(t => t.active !== false);
+    const totals = { Expense: 0, EMI: 0, Savings: 0 };
+    activeItems.forEach((tpl) => {
         const type = getEntryType(tpl);
-        const pillClass = type === 'EMI' ? 'emi' : (type === 'Savings' ? 'savings' : 'expense');
-        const progress = tpl.totalMonths
-            ? `${tpl.monthsLogged || 0}/${tpl.totalMonths} months`
-            : `${tpl.monthsLogged || 0} logged • Ongoing`;
-        const statusText = tpl.active === false ? 'Completed' : `Day ${tpl.dayOfMonth || 1}`;
-        div.innerHTML = `
-            <div style="min-width: 0; padding-right: 0.75rem;">
-                <div style="font-weight: 600; color: var(--text-main); font-size: 0.92rem;">
-                    ${escapeHtml(tpl.Description || tpl.Category)} <span class="entry-type-pill ${pillClass}">${type}</span>
-                </div>
-                <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">
-                    ${formatCurrency(parseFloat(tpl.Amount) || 0)} • ${escapeHtml(tpl['Paid From'])} • ${statusText} (${progress})
-                </div>
-            </div>
-            <button type="button" class="icon-btn delete-opt-btn delete-recurring-btn" data-id="${tpl.id}" title="Delete Schedule">
-                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-            </button>
-        `;
-        manageRecurringList.appendChild(div);
+        totals[type] = (totals[type] || 0) + (parseFloat(tpl.Amount) || 0);
     });
+    const grandTotal = totals.Expense + totals.EMI + totals.Savings;
+
+    recurringSummaryBar.classList.remove('hidden');
+    recurringSummaryBar.innerHTML = `
+        <div class="recurring-summary-top">
+            <span>Total Monthly Commitments (${activeItems.length})</span>
+            <strong>${formatCurrency(grandTotal)}/mo</strong>
+        </div>
+        <div class="recurring-summary-breakdown">
+            <span class="rec-sum-pill expense">Expense: ${formatCurrency(totals.Expense)}</span>
+            <span class="rec-sum-pill emi">EMI: ${formatCurrency(totals.EMI)}</span>
+            <span class="rec-sum-pill savings">Savings: ${formatCurrency(totals.Savings)}</span>
+        </div>
+    `;
+};
+
+const renderRecurringList = () => {
+    if (!manageRecurringList) return;
+    manageRecurringList.innerHTML = '';
+    updateRecurringSummaryBar();
+
+    if (recurringTypeTabs) {
+        recurringTypeTabs.querySelectorAll('[data-rec-type]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.recType === recurringFilterType);
+        });
+    }
+
+    if (isAddingRecurringInline) {
+        const defaultType = recurringFilterType === 'All' ? 'Expense' : recurringFilterType;
+        const createCard = document.createElement('div');
+        createCard.className = 'recurring-card';
+        createCard.innerHTML = renderRecurringFormHtml({ Type: defaultType, dayOfMonth: new Date().getDate() }, true);
+        manageRecurringList.appendChild(createCard);
+    }
+
+    if (!recurringTemplates || recurringTemplates.length === 0) {
+        if (!isAddingRecurringInline) {
+            manageRecurringList.innerHTML = "<p class='text-muted' style='text-align: center; padding: 1.25rem;'>No recurring expenses set up yet. Tap '+ Add Recurring' above to schedule monthly entries.</p>";
+        }
+        return;
+    }
+
+    const groupOrder = recurringFilterType === 'All' ? ['Expense', 'EMI', 'Savings'] : [recurringFilterType];
+    let renderedCount = 0;
+
+    groupOrder.forEach((groupType) => {
+        const groupItems = recurringTemplates.filter(tpl => getEntryType(tpl) === groupType);
+        if (groupItems.length === 0) return;
+        renderedCount += groupItems.length;
+
+        const groupMonthlySum = groupItems.reduce((sum, tpl) => sum + (parseFloat(tpl.Amount) || 0), 0);
+        const sectionEl = document.createElement('div');
+        sectionEl.className = 'recurring-group-section';
+
+        const groupLabel = groupType === 'Savings' ? 'Savings / Investment' : groupType;
+        sectionEl.innerHTML = `
+            <div class="recurring-group-header">
+                <span>${groupLabel} (${groupItems.length})</span>
+                <span class="recurring-group-total">${formatCurrency(groupMonthlySum)}/mo</span>
+            </div>
+        `;
+
+        groupItems.forEach((tpl) => {
+            const card = document.createElement('div');
+            card.className = 'recurring-card';
+            const type = getEntryType(tpl);
+            const pillClass = type === 'EMI' ? 'emi' : (type === 'Savings' ? 'savings' : 'expense');
+
+            if (editingRecurringInlineId === tpl.id) {
+                card.innerHTML = renderRecurringFormHtml(tpl, false);
+            } else {
+                const progress = tpl.totalMonths
+                    ? `${tpl.monthsLogged || 0}/${tpl.totalMonths} months`
+                    : `${tpl.monthsLogged || 0} logged • Ongoing`;
+                const statusText = tpl.active === false ? 'Completed' : `Day ${tpl.dayOfMonth || 1}`;
+                card.innerHTML = `
+                    <div class="recurring-card-main">
+                        <div style="min-width: 0;">
+                            <div style="font-weight: 600; color: var(--text-main); font-size: 0.92rem;">
+                                ${escapeHtml(tpl.Description || tpl.Category)} <span class="entry-type-pill ${pillClass}">${type}</span>
+                            </div>
+                            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.18rem;">
+                                ${formatCurrency(parseFloat(tpl.Amount) || 0)}/mo &bull; ${escapeHtml(tpl.Category || '')} &bull; ${escapeHtml(tpl['Paid From'] || '')}
+                            </div>
+                            <div style="font-size: 0.73rem; color: var(--text-muted); margin-top: 0.1rem;">
+                                ${statusText} (${progress})
+                            </div>
+                        </div>
+                        <div class="recurring-card-actions">
+                            <button type="button" class="edit-recurring-btn" data-id="${tpl.id}" title="Edit Schedule">
+                                <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                                <span>Edit</span>
+                            </button>
+                            <button type="button" class="icon-btn delete-opt-btn delete-recurring-btn" data-id="${tpl.id}" title="Remove Schedule">
+                                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            sectionEl.appendChild(card);
+        });
+
+        manageRecurringList.appendChild(sectionEl);
+    });
+
+    if (renderedCount === 0 && !isAddingRecurringInline) {
+        const label = recurringFilterType === 'Savings' ? 'Savings / Investment' : recurringFilterType;
+        manageRecurringList.innerHTML = `<p class='text-muted' style='text-align: center; padding: 1.25rem;'>No recurring ${label} schedules found.</p>`;
+    }
+};
+
+const openRecurringModal = () => {
+    settingsModal.classList.remove('show');
+    addModal.classList.remove('show');
+    editingRowIndex = null;
+    editingRecurringInlineId = null;
+    isAddingRecurringInline = false;
+    renderRecurringList();
+    manageRecurringModal.classList.add('show');
+    document.body.style.overflow = 'hidden';
 };
 
 if (optManageRecurring) {
-    optManageRecurring.addEventListener('click', () => {
-        settingsModal.classList.remove('show');
+    optManageRecurring.addEventListener('click', () => openRecurringModal());
+}
+
+if (addRecurringBtn) {
+    addRecurringBtn.addEventListener('click', () => {
+        isAddingRecurringInline = true;
+        editingRecurringInlineId = null;
         renderRecurringList();
-        manageRecurringModal.classList.add('show');
-        document.body.style.overflow = 'hidden';
+        if (manageRecurringList) manageRecurringList.scrollTop = 0;
     });
 }
 
 if (closeManageRecurringBtn) {
     closeManageRecurringBtn.addEventListener('click', () => {
+        isAddingRecurringInline = false;
+        editingRecurringInlineId = null;
         manageRecurringModal.classList.remove('show');
         document.body.style.overflow = '';
     });
 }
 
+if (recurringTypeTabs) {
+    recurringTypeTabs.querySelectorAll('[data-rec-type]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            recurringFilterType = btn.dataset.recType || 'All';
+            isAddingRecurringInline = false;
+            editingRecurringInlineId = null;
+            renderRecurringList();
+        });
+    });
+}
+
 if (manageRecurringList) {
+    manageRecurringList.addEventListener('change', (e) => {
+        if (!e.target.classList.contains('rec-edit-type')) return;
+        const form = e.target.closest('.recurring-inline-form');
+        if (!form) return;
+        const catSelect = form.querySelector('.rec-edit-category');
+        if (!catSelect) return;
+        const selectedType = e.target.value;
+        const isCreate = !form.getAttribute('data-id');
+        catSelect.innerHTML = buildSelectOptionsHtml(getCategoriesForType(selectedType), '', isCreate ? 'Select category' : '');
+    });
+
+    manageRecurringList.addEventListener('submit', async (e) => {
+        const form = e.target.closest('.recurring-inline-form');
+        if (!form) return;
+        e.preventDefault();
+        const id = form.getAttribute('data-id');
+        const type = form.querySelector('.rec-edit-type').value;
+        const numericAmount = parseFloat(form.querySelector('.rec-edit-amount').value);
+        const dayVal = parseInt(form.querySelector('.rec-edit-day').value, 10);
+        const account = form.querySelector('.rec-edit-account').value;
+        const category = form.querySelector('.rec-edit-category').value;
+        const desc = form.querySelector('.rec-edit-desc').value.trim();
+        if (isNaN(numericAmount)) return;
+
+        const normalizedDay = Math.min(31, Math.max(1, isNaN(dayVal) ? 1 : dayVal));
+        const scheduleFields = {
+            Type: type,
+            Amount: numericAmount,
+            'Paid From': account,
+            Category: category,
+            Description: desc,
+            dayOfMonth: normalizedDay
+        };
+
+        showLoading(id ? "Saving schedule..." : "Adding recurring schedule...");
+        try {
+            if (id) {
+                await db.collection("recurring").doc(id).update(scheduleFields);
+                const idx = recurringTemplates.findIndex(t => t.id === id);
+                if (idx !== -1) {
+                    recurringTemplates[idx] = { ...recurringTemplates[idx], ...scheduleFields };
+                }
+                editingRecurringInlineId = null;
+                renderRecurringList();
+                showToast('Recurring expense updated for future months');
+            } else {
+                const now = new Date();
+                const currentYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                const startsNextMonth = normalizedDay < now.getDate();
+                const newTplPayload = {
+                    profile: currentProfile,
+                    ...scheduleFields,
+                    totalMonths: null,
+                    monthsLogged: 0,
+                    lastLoggedYM: startsNextMonth ? currentYM : '',
+                    active: true,
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                };
+                const tplRef = await db.collection("recurring").add(newTplPayload);
+                recurringTemplates.push({ id: tplRef.id, ...newTplPayload });
+                isAddingRecurringInline = false;
+
+                if (normalizedDay === now.getDate()) {
+                    const autoLogged = await processDueRecurringTemplates();
+                    if (autoLogged) {
+                        sortExpensesByAddedOrder(expenses);
+                        updateDashboard();
+                        syncToGoogleSheets().catch(err => console.error("Google Sheets sync after recurring add failed:", err));
+                    }
+                }
+
+                renderRecurringList();
+                showToast(startsNextMonth
+                    ? `Recurring schedule added (starts next month on day ${normalizedDay})`
+                    : `Recurring schedule added (day ${normalizedDay})`);
+            }
+        } catch (err) {
+            console.error("Failed to save recurring schedule:", err);
+            alert("Failed to save recurring schedule.");
+        } finally {
+            hideLoading();
+        }
+    });
+
     manageRecurringList.addEventListener('click', async (e) => {
+        const editBtn = e.target.closest('.edit-recurring-btn');
+        if (editBtn) {
+            isAddingRecurringInline = false;
+            editingRecurringInlineId = editBtn.getAttribute('data-id');
+            renderRecurringList();
+            return;
+        }
+
+        const cancelBtn = e.target.closest('.cancel-recurring-btn');
+        if (cancelBtn) {
+            isAddingRecurringInline = false;
+            editingRecurringInlineId = null;
+            renderRecurringList();
+            return;
+        }
+
         const delBtn = e.target.closest('.delete-recurring-btn');
         if (!delBtn) return;
         const id = delBtn.getAttribute('data-id');

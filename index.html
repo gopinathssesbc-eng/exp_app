@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=58">
+    <link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
     <!-- Ambient Animated Background -->
@@ -59,7 +59,7 @@
                 <p id="login-error" class="error-msg"></p>
             </div>
             <div style="position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.4); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.5px;">
-                v58 &bull; Expense, EMI, Savings &amp; Vault
+                v63 &bull; Expense, EMI, Savings &amp; Vault
             </div>
         </section>
 
@@ -154,7 +154,10 @@
                 <div id="recent-expenses-list">
                     <p class="loading-text">Loading...</p>
                 </div>
-                <button id="view-all-btn" class="secondary-btn" style="width: 100%; margin-top: 1rem;">View Full Expenses List</button>
+                <div class="recent-actions-row">
+                    <button type="button" id="view-all-btn" class="secondary-btn">View Full Expenses List</button>
+                    <button type="button" id="view-recurring-btn" class="secondary-btn recurring-view-btn">View Recurring Expenses</button>
+                </div>
             </div>
 
             <div class="glass-card chart-card stagger-5">
@@ -293,7 +296,7 @@
                     </div>
 
                     <div class="input-group">
-                        <label for="exp-date">Date</label>
+                        <label for="exp-date" id="exp-date-label">Date</label>
                         <input type="date" id="exp-date" required>
                     </div>
                     
@@ -325,13 +328,6 @@
                     <div class="input-group">
                         <label for="exp-desc">Description</label>
                         <input type="text" id="exp-desc" placeholder="What was this for?" required>
-                    </div>
-
-                    <div id="recurring-options-box" class="recurring-options-box hidden">
-                        <label class="recurring-checkbox-row" for="exp-recurring-toggle">
-                            <input type="checkbox" id="exp-recurring-toggle">
-                            <span>Repeat monthly (auto-log every month)</span>
-                        </label>
                     </div>
 
                     <button type="submit" id="update-btn" class="primary-btn">Update</button>
@@ -416,14 +412,24 @@
 
         <!-- MANAGE RECURRING MODAL -->
         <div id="manage-recurring-modal" class="modal">
-            <div class="modal-content glass-card" style="max-height: 85vh; display: flex; flex-direction: column;">
+            <div class="modal-content glass-card" style="max-height: 88vh; display: flex; flex-direction: column;">
                 <div class="modal-header">
-                    <h2>Recurring Monthly Entries</h2>
-                    <button id="close-manage-recurring-btn" class="icon-btn">
-                        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
+                    <h2>Recurring Expenses</h2>
+                    <div style="display: flex; align-items: center; gap: 0.45rem;">
+                        <button type="button" id="add-recurring-btn" class="add-recurring-header-btn">+ Add Recurring</button>
+                        <button id="close-manage-recurring-btn" class="icon-btn">
+                            <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    </div>
                 </div>
-                <p style="font-size: 0.82rem; margin-bottom: 1rem;">Auto-logged on their monthly day when you open the app.</p>
+                <p style="font-size: 0.82rem; margin-bottom: 0.75rem;">Auto-logged monthly on their billing day. Grouped by Expense, EMI, and Savings.</p>
+                <div id="recurring-type-tabs" class="segmented-control recurring-type-tabs" role="tablist" aria-label="Recurring Category Filter">
+                    <button type="button" class="seg-btn active" data-rec-type="All">All</button>
+                    <button type="button" class="seg-btn" data-rec-type="Expense">Expense</button>
+                    <button type="button" class="seg-btn" data-rec-type="EMI">EMI</button>
+                    <button type="button" class="seg-btn" data-rec-type="Savings">Savings</button>
+                </div>
+                <div id="recurring-summary-bar" class="recurring-summary-bar hidden"></div>
                 <div id="manage-recurring-list" style="overflow-y: auto; flex-grow: 1; padding-right: 0.25rem;">
                     <!-- Recurring items injected here -->
                 </div>
@@ -508,7 +514,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore-compat.js"></script>
 
-    <script src="app.js?v=58"></script>
+    <script src="app.js?v=63"></script>
 
     <!-- PWA Service Worker Registration -->
     <script>
